@@ -13,6 +13,7 @@
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage{graphicx}
+\usepackage{array}
 
 \newcommand{\placeholderfig}[2]{%
 	\IfFileExists{#1}%
@@ -78,14 +79,14 @@ EduTrace - Una plataforma para la retroalimentación formativa en cursos introdu
 
 
 \begin{abstract}
-	This document presents a multidimensional analysis of the existing gap in higher education between ideal formative feedback and the real constraints of sustaining it at scale, with a particular focus on programming introductory courses. Through an evaluation across pedagogical, technological, ethical-legal, sociocultural, and economic dimensions, it examines how high submission volumes shift formative guidance away from fostering student autonomy toward processes primarily focused on grading. Furthermore, the capabilities and limitations of automated assessment systems and Large Language Models (LLMs) are evaluated, identifying risks related to student overreliance, personal data protection, copyright ownership, and implementation costs. Based on this diagnosis, the core problem and guiding question are formulated to design IT-based solutions that support teaching practices while preserving the instructor as the central decision-maker. The document then describes the design and construction of EduTrace, a functional prototype developed under design science research and evaluated against the defined requirements, and projects its evolution through a technology roadmap and a business plan.
+	This document presents a multidimensional analysis of the existing gap in higher education between ideal formative feedback and the real constraints of sustaining it at scale, with a particular focus on programming introductory courses. Through an evaluation across pedagogical, technological, ethical-legal, sociocultural, and economic dimensions, it examines how high submission volumes shift formative guidance away from fostering student autonomy toward processes primarily focused on grading. Furthermore, the capabilities and limitations of automated assessment systems and Large Language Models (LLMs) are evaluated, identifying risks related to student overreliance, personal data protection, copyright ownership, and implementation costs. Based on this diagnosis, the core problem and guiding question are formulated to design IT-based solutions that support teaching practices while preserving the instructor as the central decision-maker. The document then describes the design and construction of EduTrace, a functional prototype developed under design science research, evaluated against the defined requirements and validated with users.
 \end{abstract}
 
 \section{Introducción} 
 
 En este documento se analiza la retroalimentación y la situación problema partiendo de un análisis multidimensional de cada uno de los ámbitos, centrado en la situación problema que se identificó principalmente en la observación del desarrollo de diferentes clases y entornos académicos en los que los participantes interactuaron. Con ello se identificó una situación problema que muestra que, en la educación superior, existe una distancia entre la retroalimentación formativa que se reconoce como ideal y la que las condiciones reales permiten sostener, evidenciándose una falta de retroalimentación directa en cursos con una gran cantidad de estudiantes o con un alto volumen de entregables.
 
-A partir de esto, se plantea la necesidad de abordar dicha retroalimentación desde distintas dimensiones: desde el ámbito pedagógico, de una forma apropiada y centrada en el aprendizaje; desde el ámbito tecnológico, considerando las herramientas existentes y sus limitaciones; desde el ámbito ético-legal, atendiendo la dependencia de estas herramientas y, en el plano jurídico, los aspectos relacionados con la privacidad y los derechos sobre lo generado; desde el ámbito sociocultural, analizando la influencia de la brecha existente en el contexto colombiano frente a la IA y su adaptación en escenarios sociales, profundizando en las diferencias de habilidades, concientización y demás factores presentes en las poblaciones menos favorecidas; y, finalmente, desde el ámbito económico, examinando los costos asociados a estas herramientas y las tendencias del mercado en el área de la IA aplicada a la educación. Con este análisis desde varias dimensiones se busca plantear el problema y la pregunta problema que se abordarán en este contexto y en esta fase de definición. Posteriormente, se presenta el análisis de la solución, el diseño y la construcción del prototipo EduTrace bajo la ciencia del diseño, y su proyección mediante un roadmap tecnológico y un plan de negocio.
+A partir de esto, se plantea la necesidad de abordar dicha retroalimentación desde distintas dimensiones: desde el ámbito pedagógico, de una forma apropiada y centrada en el aprendizaje; desde el ámbito tecnológico, considerando las herramientas existentes y sus limitaciones; desde el ámbito ético-legal, atendiendo la dependencia de estas herramientas y, en el plano jurídico, los aspectos relacionados con la privacidad y los derechos sobre lo generado; desde el ámbito sociocultural, analizando la influencia de la brecha existente en el contexto colombiano frente a la IA y su adaptación en escenarios sociales, profundizando en las diferencias de habilidades, concientización y demás factores presentes en las poblaciones menos favorecidas; y, finalmente, desde el ámbito económico, examinando los costos asociados a estas herramientas y las tendencias del mercado en el área de la IA aplicada a la educación. Con este análisis desde varias dimensiones se busca plantear el problema y la pregunta problema que se abordarán en este contexto y en esta fase de definición. Posteriormente, se presenta el análisis de la solución, el diseño y la construcción del prototipo EduTrace bajo la ciencia del diseño, y su validación con usuarios.
 
 %Este documento analiza como la carencia de una retroalimentación formativa afecta profundamente el proceso de aprendizaje de estudiantes universitarios de cursos introductorios de programación y como una herramienta tecnológica como la IA puede ayudar a docentes a dar una retroalimentación de forma más eficiente sin descuidar la calidad de esta. 
 
@@ -737,45 +738,80 @@ La tercera es una revisión de accesibilidad según el estándar WCAG 2.1 AA sob
 Las pruebas automatizadas y la revisión de accesibilidad se ejecutan en cada cambio mediante integración continua, junto con un análisis de vulnerabilidades de las dependencias, de modo que una versión que falle alguna de ellas no se despliega.
 
 \subsection{Validación con Usuarios}
+Se aplicó un formulario a 50 estudiantes de Introducción a la Programación para validar la plataforma con sus usuarios, después de que recibieran retroalimentación de EduTrace sobre su código. La primera pregunta pretendía conocer si el estudiante comprendía lo que la plataforma le decía, ya que una retroalimentación incomprendida no cumple su función formativa. Como se puede observar en la Fig.~\ref{fig:validacion_comprension}, el 48~\% de los estudiantes afirmó haber entendido la retroalimentación por completo, el 46~\% la entendió en parte y solo el 6~\% no la entendió. El 94~\% de los estudiantes en conjunto pudieron sacar algo útil de lo recibido, lo que confirma que el lenguaje de la plataforma es accesible para el que empieza a programar. Sin embargo, el elevado porcentaje de respuestas en parte indica que todavía existe espacio para simplificar las explicaciones, por lo que este resultado se considera una oportunidad de mejora para la plataforma que se destaca en las conclusiones y al momento de volver a testear la IA o otros elementos.
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\columnwidth]{images/fig_validacion_comprension.png}
+\caption{Comprensión de la retroalimentación recibida en EduTrace (n = 50).}
+\label{fig:validacion_comprension}
+\end{figure}
 
+
+
+
+La segunda pregunta evaluó el elemento central de la propuesta, la etapa “¿Qué sigue?” del modelo de Hattie y Timperley. Como se aprecia en la Fig.~\ref{fig:validacion_siguiente_paso}, el 80~\% de los estudiantes calificó con 4 o 5 la claridad de lo que debía hacer a continuación para mejorar su código, y casi la mitad le dio la calificación máxima; solo el 12~\% le dio 1 o 2. Este resultado indica que el estudiante no solo sabe qué está mal, sino que sale de la retroalimentación con un siguiente paso concreto, que es justamente lo que la fase de análisis identificó como ausente. La tercera pregunta comparó EduTrace con la ayuda que el estudiante usa normalmente, como un chat de IA, en cuanto a su utilidad para aprender y no solo para corregir. Como muestra la Fig.~\ref{fig:validacion_utilidad}, el 68~\% la consideró más útil o mucho más útil, el 16~\% se mantuvo neutral y el 16~\% la consideró menos útil. Que una herramienta que no entrega la solución sea preferida por la mayoría frente a una que sí la entrega sugiere que los estudiantes valoran entender su error por encima de obtener la respuesta.
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\columnwidth]{images/fig_validacion_siguiente_paso.png}
+\caption{Claridad del siguiente paso para mejorar el código, en una escala de 1 (nada claro) a 5 (muy claro) (n = 50).}
+\label{fig:validacion_siguiente_paso}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\columnwidth]{images/fig_validacion_utilidad.png}
+\caption{Utilidad de EduTrace para aprender frente a la ayuda habitual del estudiante, en una escala de 1 (mucho menos útil) a 5 (mucho más útil) (n = 50).}
+\label{fig:validacion_utilidad}
+\end{figure}
+
+
+
+
+
+La validación se hizo acompañando de una entrevista al docente Juan Camilo González, jefe de sección de Introducción a la Programación del Departamento de Ingeniería de Sistemas de la Pontificia Universidad Javeriana, quien ya había participado en la sesión de Design Thinking de la fase de análisis. En esa misma sesión, el profesor se mostró escéptico, ya que otras propuestas similares “nunca llegaron a nada”, por lo que su opinión sobre un prototipo funcional era especialmente valiosa. Al revisar la plataforma, lo primero que destacó es que “le explica el error en español, eso sirve para los de primer semestre y otras carreras”, lo que confirma que el lenguaje cercano no solo beneficia a los estudiantes de ingeniería de sistemas, sino también a los de otros programas que toman el curso sin una base técnica previa. En segundo lugar, señaló que “no le da la respuesta, eso está bien”, respaldando así la decisión de diseño de entregar pistas que orienten el razonamiento sin resolver el ejercicio, que es la principal diferencia frente a los chats de IA que ya utilizan los estudiantes. Finalmente expresó que “con esto veo rápido quién se está quedando”, lo que confirma que el reporte de errores frecuentes y las alertas tempranas le permiten identificar a los estudiantes que necesitan acompañamiento sin revisar cada entrega por separado, atendiendo así la sobrecarga de trabajo que él mismo había descrito. 
 
 \section{Fase de Proyección}
 En la fase de proyección se analiza la evolución de EduTrace desde el prototipo funcional, con el fin de mostrar cómo se pueden aplicar los elementos financieros y de negocio.
 Siguiendo el \textit{Technology Roadmapping} \cite{27} presentado en la fase de análisis, en esa fase se identificó por qué hacerlo, es decir, los impulsores de adopción, y esta fase responde cómo hacerlo y con qué recursos, además de la agenda de investigación, desarrollo e innovación.
 Primero, se identifican los recursos necesarios para escalar la plataforma y llevar a cabo la implementación, luego, se presenta el roadmap tecnológico por etapas, con los criterios para avanzar de una a otra.
-Después, se plantean la agenda de investigación, desarrollo e innovación y el plan de negocio, que incluye el plan de mercadeo y el plan financiero.
+Después, se plantean la agenda de investigación, desarrollo e innovación y el plan de negocio, que incluye el plan de mercadeo y el plan financiero bajo un modelo \textit{freemium}.
 Finalmente, se presentan las conclusiones y el trabajo futuro del proyecto finalizando la fase y el proyecto.
 
+
 \subsection{Recursos necesarios}
-Los recursos necesarios para llevar a cabo la implementación del proyecto y el mantenimiento de la plataforma se dividen en cuatro categorías diferentes: recursos humanos, recursos tecnológicos, recursos institucionales y mantenimiento.
-Se parte desde la base de la plataforma y sus funcionalidades actuales y los recursos actuales, y se identifican los recursos adicionales necesarios para escalar la plataforma y llevar a cabo la implementación a mayor escala y su puesta en marcha.
-Para cada uno se indica para qué sirve y en qué etapa del roadmap se necesita (F1: piloto en una sección; F2: consolidación de plataforma en universidad; F3: expansión a otros cursos y universidades), como se resume en la Tabla~\ref{tab:recursos}.
+Los recursos necesarios para llevar a cabo la implementación del proyecto y el mantenimiento de la plataforma se dividen en cuatro categorías diferentes, recursos humanos, recursos tecnológicos, recursos institucionales y  recursos de mantenimiento. Se parte desde la base de la plataforma, sus funcionalidades actuales y los recursos actuales, y se identifican los recursos adicionales necesarios para escalar la plataforma y llevar a cabo la implementación a mayor escala y su puesta en marcha.
+Para cada uno se indica para qué sirve y en qué etapa del roadmap se necesita con unas ciertas fases de desarrollo y expansión, en la F1 se hace  lanzamiento en la Javeriana y las materias en especial introducción a la programación, en la F2 se quiere crecimiento en Colombia y primeras licencias,por último en la F3 se hace una expansión a otras universidades y nuevos públicos, como se resume en la Tabla~\ref{tab:recursos}.
 \begin{table*}[t]
 \centering
 \footnotesize
 \caption{Recursos necesarios para la puesta en marcha de EduTrace}
 \label{tab:recursos}
-\begin{tabular}{|p{3.6cm}|p{10.6cm}|p{2.4cm}|}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.6cm}|p{10.6cm}|>{\raggedright\arraybackslash}p{2.4cm}|}
 \hline
 \textbf{Recurso} & \textbf{Para qué sirve} & \textbf{Etapa o\newline frecuencia} \\
 \hline
 \multicolumn{3}{|l|}{\textbf{Humanos}} \\ \hline
 
-Desarrollo & Corregir errores, implementar la integración con Campus Virtual y ajustar la plataforma según los elementos que se necesiten & F1 en adelante \\ \hline
+Desarrollo & Corregir errores, construir las funciones de Plus y los módulos, implementar la integración con Campus Virtual para las universidades con licencia y ajustar la plataforma según los elementos que se necesiten & F1 en adelante \\ \hline
 Administración del servidor & Desplegar versiones, vigilar el estado del servicio, atender alertas y restaurar respaldos si es necesario & F1 en adelante \\ \hline
-Soporte a docentes & Capacitar al profesor en el uso de la plataforma, resolver dudas y recoger observaciones durante el piloto & F1 y F2 \\ \hline
+Mercadeo y comunidad & Coordinar a los profesores referidos, las campañas en temporada de parciales y el contenido en redes sociales & F1 en adelante \\ \hline
+Soporte a docentes & Capacitar al profesor en el uso de la plataforma, resolver dudas y recoger observaciones durante el primer año & F1 y F2 \\ \hline
 Responsable de los datos personales & Atender las solicitudes de los titulares y responder por el tratamiento de los datos de los estudiantes & F1 en adelante \\ \hline
 
+
 \multicolumn{3}{|l|}{\textbf{Tecnológicos}} \\ \hline
-Servidor con GPU & Ejecutar la plataforma y el modelo de IA local y probar su rendimiento con diferentes volúmenes de datos & F1 \\ \hline
+Servidor con GPU & Ejecutar la plataforma y el modelo de IA local, y sumar servidores a medida que crecen los usuarios & F1, uno más en F2 y dos en F3 \\ \hline
+Pasarela de pagos & Cobrar la suscripción Plus y los módulos con tarjeta y otros medios de pago & F1 \\ \hline
 Respaldos & Conservar una copia diaria, cifrada y verificada de la base de datos, con una copia fuera del servidor & F1 en adelante \\ \hline
-Dominio con HTTPS & Publicar la plataforma bajo un dominio de la universidad con certificado de seguridad & F1 \\ \hline
+Dominio con HTTPS & Publicar la plataforma bajo un dominio propio con certificado de seguridad & F1 \\ \hline
 Correo saliente & Enviar los avisos preferiblemente con correo a estudiantes y docentes cuando se devuelve una revisión o se responde una pregunta & F1 \\ \hline
 
+
 \multicolumn{3}{|l|}{\textbf{Institucionales}} \\ \hline
-Cursos para el piloto & Usar la plataforma con la mayor cantidad de estudiantes y medir tiempos de revisión y concordancia con el profesor & F1: una sección, F2: todos los cursos \\ \hline
-Responsable del tratamiento de datos & Asumir legalmente el tratamiento de los datos, designar un canal de contacto y aprobar auditoría legal & F1 \\ \hline
-Registro en Campus Virtual & Obtener las credenciales para integrar EduTrace con Brightspace & F2 \\ \hline
+Profesores que abren su clase & Usar la plataforma con la mayor cantidad de estudiantes y medir tiempos de revisión y concordancia con el profesor & F1: Javeriana, F2: otras universidades \\ \hline
+Empresa legalmente constituida & Asumir legalmente el tratamiento de los datos, recibir los pagos, firmar las licencias y aprobar auditoría legal de requisitos & F1 \\ \hline
+Registro en Campus Virtual & Obtener las credenciales necesarias con API para integrar EduTrace con Brightspace en las universidades con licencia & F2 \\ \hline
+
 
 \multicolumn{3}{|l|}{\textbf{Mantenimiento}} \\ \hline
 Actualización de dependencias & Revisar las actualizaciones que el sistema propone automáticamente cada semana y el análisis de vulnerabilidades que se ejecuta cada semana & Semanal \\ \hline
@@ -784,39 +820,56 @@ Prueba de restauración & Restaurar un respaldo en una copia de prueba para conf
 \end{tabular}
 \end{table*}
 
-Parte del mantenimiento ya está automatizado en el prototipo inicial: los respaldos se generan y verifican cada día, el estado del servicio se revisa cada cinco minutos con un heartbeat, el sistema propone semanalmente las actualizaciones de dependencias automatizadas con workflows y cada cambio pasa por pruebas automáticas antes de desplegarse.
-Lo que no está automatizado es la actualización del modelo de IA, que se hace una vez por semestre, y la prueba de restauración de un respaldo, que también se hace una vez por semestre.
-Por ahora, la plataforma se aloja temporalmente en un servidor de pruebas y, dado el modelo de negocio que se plantea, se asume que próximamente la universidad se encargue del alojamiento y mantenimiento de la plataforma, por lo que se requiere un responsable del tratamiento de datos personales y un responsable del servidor, que puede ser el mismo o diferente.
-También se propone como recurso auxiliar el alojamiento de la plataforma en un servidor en la nube, que a pesar de ser más rápido de poner en marcha hace más difícil trasladar los datos y el modelo de IA a otro servidor, por lo que se recomienda que la universidad asuma el alojamiento y mantenimiento de la plataforma.
+
+Parte del mantenimiento ya está automatizado en el prototipo inicial, los respaldos se generan y verifican cada día, el estado del servicio se revisa cada cinco minutos con un heartbeat, el sistema propone semanalmente las actualizaciones de dependencias automatizadas con workflows y cada cambio pasa por pruebas automáticas antes de desplegarse.
+La actualización del modelo de IA, que se hace una vez por semestre de forma manual, y la prueba de restauración de un respaldo, que también se hace una vez por semestre.
+Por ahora, la plataforma se aloja temporalmente en un servidor de pruebas y dado el modelo \textit{freemium} que se plantea, la empresa aloja la plataforma en sus propios servidores.
+
+Por esa razón Edutrace asume el papel de responsable del tratamiento de los datos personales de los usuarios gratuitos y de Plus, y se requiere un responsable del servidor, que puede ser el mismo o diferente.
+En el caso de las universidades y organizaciones con licencia, la plataforma se puede instalar en su propia infraestructura, de modo que los datos de sus estudiantes no salgan de ella y sean ellas las responsables de su tratamiento.
+También se propone como recurso auxiliar el alojamiento en un servidor en la nube, que a pesar de ser más rápido de poner en marcha hace más difícil trasladar los datos y el modelo de IA a otro servidor, por lo que se recomienda mantener servidores propios con el modelo de IA local.
+
 
 \subsection{Roadmap tecnológico}
-El roadmap de EduTrace se organiza en un modelo de capas que pone en una misma línea de tiempo el mercado, el producto, la tecnología y los recursos, de modo que se pueda ver cómo se relacionan y qué se necesita para avanzar de una etapa a otra.
-La capa de mercado retoma los impulsores identificados en la fase de análisis, como la necesidad del profesor de dar retroalimentación de calidad a muchos estudiantes o los datos descubiertos en el contexto del problema.
-Las etapas siguen las del modelo de negocio, primero una financiación inicial para el piloto, luego la validación y adopción dentro de la universidad, y por último la expansión a otros cursos e instituciones bajo el mismo modelo.
+El roadmap de EduTrace pone en una misma línea de tiempo las tres etapas del negocio y, para cada una, describe qué se hace, quién paga, cuáles son los ingresos del negocio, a quién llega la plataforma y qué hito marca su cierre, de modo que se pueda ver cómo se relacionan y qué se necesita para avanzar de una etapa a otra.
+Lo que se hace en cada etapa retoma los impulsores identificados en la fase de análisis, como la necesidad del profesor de dar retroalimentación de calidad a muchos estudiantes o los datos descubiertos en el contexto del problema.
+Las etapas siguen las del modelo de negocio y se cuentan en años desde el lanzamiento, primero el lanzamiento gratuito en la Javeriana con la suscripción Plus, luego el crecimiento en otras universidades del país con las primeras licencias, y por último la expansión a nuevos públicos con la misma base.
+
 
 Para desarrollar el roadmap de una forma apropiada acorde con el modelo de negocio se usa el método de triángulo mágico del Business Model Navigator de St. Gallen (Gassmann, Frankenberger y Csik) \cite{28}, el cual describe
-un negocio con cuatro preguntas principales y cómo se propone un negocio a partir de ello: quién es el cliente, qué se le ofrece, cómo se produce esa oferta y por qué el negocio es viable.
-En el roadmap, la capa de mercado responde al quién, la de producto al qué, las de tecnología y recursos al cómo, y la financiación de cada etapa al valor yendo en concordancia con el triángulo y la forma de presentar las características de cada etapa.
-Para pasar a la siguiente etapa, se hace de forma en cascada, donde hay un criterio medible para pasar de una etapa a otra, y se requiere que se cumplan todos los criterios de la etapa anterior para pasar a la siguiente, es por ello que la Figura~\ref{fig:roadmap} muestra el roadmap completo.
+un negocio con cuatro preguntas principales y cómo se propone un negocio a partir de ello, con las interrogantes establecidas de quién es el cliente, qué se le ofrece, cómo se produce esa oferta y por qué el negocio es viable.
+
+En el roadmap, a quién llega la plataforma responde al quién, lo que se hace en cada etapa al qué, y quién paga junto con los ingresos del negocio al valor, mientras que el cómo, es decir, la tecnología y los recursos de la Tabla~\ref{tab:recursos}, se detalla en el triángulo de cada etapa, yendo en concordancia con el triángulo y la forma de presentar las características de cada etapa.
+Para pasar a la siguiente etapa, se hace de forma en cascada, donde hay un criterio medible, llamado puerta, para pasar de una etapa a otra, y se requiere que se cumplan todos los criterios de la etapa anterior para pasar a la siguiente, es por ello que la Figura~\ref{fig:roadmap} muestra el roadmap completo.
+
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{images/roadmap_edutrace.png}
-\caption{Roadmap tecnológico de EduTrace por capas y etapas.}
+\caption{Roadmap tecnológico de EduTrace por etapas.}
 \label{fig:roadmap}
 \end{figure*}
 
+
 En el roadmap también se caracteriza el mercado, en especial el tamaño del mercado y hasta dónde puede llegar la plataforma, para ello se hace un análisis de mercado y se estima el tamaño del mercado potencial (TAM), el tamaño del mercado disponible con lo actual (SAM) y el tamaño del mercado alcanzable (SOM),
-para alcanzar ese mercado se propone un plan de negocio basado en un cobro por suscripción semestral por cada estudiante y por semestre, a pesar de que el modelo de negocio se basa en la venta de la plataforma a la universidad, se propone un cobro por suscripción por cada estudiante, que asume la universidad, para cubrir los costos de mantenimiento y desarrollo de la plataforma, y también para que la universidad pueda tener un control sobre el uso de la plataforma y el acceso a los datos de los estudiantes. 
+para alcanzar ese mercado se propone un plan de negocio \textit{freemium}, en el que el profesor y su clase usan la plataforma gratis, el estudiante que quiere practicar más paga una suscripción Plus, y las universidades y organizaciones que quieren la plataforma con su propia instalación pagan una licencia anual.
+
 
 El TAM corresponde a los estudiantes que empiezan a programar en la educación superior colombiana.
 Aproximadamente el TAM de mercado sumó 862.000 inscripciones entre 2019 y 2024, es decir, cerca de 144.000 por año (Laboratorio de Economía de la Educación, citado en Portafolio \cite{29}).
 
-El SAM se limita a los programas de ingeniería de sistemas, cuyos estudiantes tienen un curso como Introducción a la Programación al inicio de la carrera, unos 259.329 inscritos en el mismo periodo, unos 43.000 por año \cite{29}, en un programa que ofrecían 175 instituciones activas según el Ministerio de Educación (2018).
-El SOM en el corto plazo es una sección de Introducción a la Programación en la Javeriana, y en el mediano plazo ese curso completo junto con Programación Avanzada, lo que equivale a unos 650 estudiantes por semestre.
-A partir de la etapa de expansión, y solo si se cumplen las puertas del roadmap, el negocio empezaría a capturar una parte del SAM con cada universidad que se sume como cliente.
 
-La Figura~\ref{fig:triangulo} muestra cómo responde EduTrace a las cuatro preguntas del triángulo mágico en cada etapa del roadmap presentando el negocio. 
+El SAM se limita a los programas de ingeniería de sistemas, cuyos estudiantes tienen un curso como Introducción a la Programación al inicio de la carrera, unos 259.329 inscritos en el mismo periodo, unos 43.000 por año \cite{29}, en un programa que ofrecían 175 instituciones activas según el Ministerio de Educación (2018).
+El SOM en el corto plazo son los estudiantes de Introducción a la Programación de la Javeriana, unos 650 por semestre, es decir, cerca de 1.300 al año.
+A partir de la etapa de crecimiento, y solo si se cumplen las puertas del roadmap, el negocio empezaría a capturar una parte del SAM con cada profesor y cada universidad que se sume.
+
+
+Más allá de la academia, la misma base puede llegar a públicos que hoy no están en el SAM, como colegios, bootcamps y adultos mayores que quieren aprender lógica de programación.
+Solo en Colombia hay cerca de 8 millones de personas mayores de 60 años (DANE, citado en Forbes Colombia \cite{36}), un público al que se llegaría con licencias a las organizaciones que ya trabajan con ellos, como cajas de compensación y bibliotecas públicas, partiendo directamente de esta base para poder generar más plataformas y que sea el inicio de muchas plataformas de IAs educativas para un público diferente.
+
+
+La Figura~\ref{fig:triangulo} muestra cómo responde EduTrace a las cuatro preguntas del triángulo mágico en cada etapa del roadmap presentando el negocio.
+
 
 \begin{figure*}[t]
 \centering
@@ -825,81 +878,108 @@ La Figura~\ref{fig:triangulo} muestra cómo responde EduTrace a las cuatro pregu
 \label{fig:triangulo}
 \end{figure*}
 
+
 \subsection{Investigación, desarrollo e innovación (I+D+i)}
 Al desarrollar EduTrace y el prototipo funcional, se identificaron varias oportunidades de investigación, desarrollo e innovación que pueden mejorar la plataforma y su impacto en la educación.
 La investigación se centra en lo que falta probar, el desarrollo de lo que falta construir y se puede mejorar, la innovación de la propuesta de valor que aporta EduTrace y de cómo se coordina todo lo anterior.
 
+
 En específico, en investigación, falta demostrar si la retroalimentación aprobada por el docente ayuda al estudiante a mejorar su desempeño y aprendizaje, y del mismo modo ahorra tiempo para el docente al momento de poder facilitar el aprendizaje del estudiante.
 Del mismo modo se puede investigar que las propuestas de la IA puedan tener una relación consistente con el criterio del docente porque la literatura ya advierte que esa concordancia suele ser apenas moderada \cite{21}, y porque un profesor que empieza a aprobar sin leer convertiría la supervisión humana en una formalidad y no en lo que se quiere medir, que es la transferencia del conocimiento y calidad de la retroalimentación.
-Para responder estas interrogantes y lo que se deriva de ellas, se propone un estudio de investigación con un diseño experimental en la fase de piloto de prueba inicial en el que una sección de Introducción a la Programación use EduTrace y otras mantengan su retroalimentación habitual como grupo de comparación,
+Para responder estas interrogantes y lo que se deriva de ellas, se propone un estudio de investigación con un diseño experimental durante el primer año en el que una sección de Introducción a la Programación use EduTrace y otras mantengan su retroalimentación habitual como grupo de comparación,
 haciendo una comparativa al estar los estudiantes al azar en los salones y no ser una variable que depende o influye en el estudio. El estudio aprovecha datos que la plataforma ya registra, como la comprensión que reportan los estudiantes, el tiempo real que el profesor dedica a revisar, la proporción de propuestas que edita y la diferencia entre la nota sugerida y la nota final, y los complementa con una nueva aplicación de la encuesta de la fase de contexto y con entrevistas al profesor al cierre del periodo.
 
+
 En desarrollo, lo más importante es mejorar la calidad de las propuestas, es decir, que el profesor tenga que corregirlas cada vez menos.
-Para eso se ajustarán las instrucciones del modelo y se ampliarán los casos de evaluación con errores reales que aparezcan en el piloto.
+Para eso se ajustarán las instrucciones del modelo y se ampliarán los casos de evaluación con errores reales que aparezcan durante el primer año.
 Esos mismos casos sirven para probar mejores modelos que se pueden seguir entrenando con técnicas de supervisión de aprendizaje de máquina de modo que el cambio
 de inteligencia artificial se haga de acuerdo con los datos que muestre y con la experiencia que vaya adquiriendo en el entrenamiento.
-El otro frente es ampliar la cobertura, ya que hoy la plataforma solo compila C++ y llegar a otros cursos exige soportar lenguajes como Python o Java o lenguajes de más bajo nivel, cada uno con su propio entorno aislado y su analizador de calidad.
-A esto se suma la integración con Campus Virtual, que es más un requisito de adopción y que pueda integrarse de una forma adecuada con la plataforma institucional, y la mejora de la interfaz de usuario, que se puede hacer con pruebas de usabilidad y accesibilidad.
+El otro frente es construir lo que se ofrece en Plus y en los módulos, como el modo práctica con pistas graduadas, el banco de ejercicios y el pack de parciales, y ampliar la cobertura, ya que hoy la plataforma solo compila C++ y llegar a otros cursos exige soportar lenguajes como Python o Java o lenguajes de más bajo nivel, cada uno con su propio entorno aislado y su analizador de calidad.
+A esto se suma la integración con Campus Virtual, que es un requisito para las universidades con licencia, y la mejora de la interfaz de usuario, que se puede hacer con pruebas de usabilidad y accesibilidad.
+
 
 En innovación, EduTrace busca mejorar la propuesta de retroalimentación que se le puede ofrecer al estudiante basado en el criterio del profesor usando las herramientas que ya existen como lo son la IA y la retroalimentación automática de diferentes entregables o trabajos.
-En este sentido, se busca que EduTrace pueda diferenciarse de otras plataformas o combinación de algunas herramientas simples con la forma que combina la retroalimentación automática con la supervisión humana y la forma en que se puede mejorar el aprendizaje del estudiante y el tiempo que se le dedica al docente para poder dar retroalimentación de calidad a los estudiantes, 
+En este sentido, se busca que EduTrace pueda diferenciarse de otras plataformas o combinación de algunas herramientas simples con la forma que combina la retroalimentación automática con la supervisión humana y la forma en que se puede mejorar el aprendizaje del estudiante y el tiempo que se le dedica al docente para poder dar retroalimentación de calidad a los estudiantes,
 sin que sea un autograder que solo califica y deja de lado la retroalimentación hacia el estudiante, y tampoco que se tengan que usar chats de IA que pueden caer en ciertos errores al enseñarle un concepto al estudiante y de una forma complicada de usar y con un lenguaje muy técnico, también se enfoca en que la IA da la retroalimentación de qué sigue para el estudiante,
 qué puede hacer en su entrega próximamente y que pueda tener una guía de cómo mejorar su entrega y aprendizaje de forma graduada y sin limitarse a dar la solución de un ejercicio o taller de forma directa limitando las capacidades del propio estudiante y su aprendizaje, y que pueda tener una retroalimentación de calidad, supervisada por el docente para que tenga control sobre lo que se le da al estudiante, que mejore su aprendizaje y que le ahorre tiempo al docente.
-Se trata, entonces, de una innovación por recombinación de tecnologías existentes, que es el mismo tipo de innovación que sustenta el modelo de negocio.
+Se trata, entonces, de una innovación por recombinación de tecnologías existentes, que es el mismo tipo de innovación que sustenta el modelo de negocio, pues el modelo \textit{freemium} también recombina patrones de negocio que ya funcionan en otros sectores.
+
 
 Para tener un criterio medible de todo lo anterior y coordinar cada uno de los ámbitos de EduTrace y su éxito en las diferentes etapas, se usan varios indicadores, la mayoría de los cuales la plataforma ya mide.
 La comprensión debe alcanzar al menos el 80~\% de respuestas afirmativas por taller, con un mínimo de 20 respuestas, y las propuestas deben estar listas para el profesor en menos de cinco horas.
-El tiempo docente se medirá frente a una línea base tomada en el piloto, cronometrando la revisión de entregas sin la plataforma, y junto con él se observará la proporción de propuestas que el profesor edita, para confirmar que su revisión es real.
+El tiempo docente se medirá frente a una línea base tomada durante el primer año, cronometrando la revisión de entregas sin la plataforma, y junto con él se observará la proporción de propuestas que el profesor edita, para confirmar que su revisión es real.
 La concordancia se seguirá con la diferencia entre la nota sugerida y la nota final, que debería reducirse con cada cambio de modelo, y la mejora del estudiante con los casos de prueba que supera en su siguiente entrega, comparados con los del grupo de comparación.
-Finalmente, la adopción se medirá por el número de secciones, cursos y profesores que usan la plataforma en cada etapa del roadmap. 
+Finalmente, la adopción se medirá por el número de profesores y clases activas, los usuarios gratuitos, la proporción que pasa a Plus y las universidades con licencia en cada etapa del roadmap.
+
 \subsection{Plan de negocio}
-El plan de negocio de EduTrace parte de lo que se construyó en la fase de análisis, con ello los perfiles de los usuarios que se construyeron en especial con el 
-\textit{Value Proposition Canvas} mostraron que tanto el estudiante como el profesor tienen problemas diferentes en torno a la misma problemática, pues el estudiante 
-no sabe qué hacer después de un error y termina con dependencia de la IA para obtener la respuesta, mientras que el profesor no tiene tiempo para dar una retroalimentación de calidad a todos sin perder el control sobre la nota. 
-En el modelo de negocio planteado en la fase de análisis, además del modelo institucional se planteó quién se beneficia del modelo, quién decide, de qué forma se costea y esas diferencias se ven reflejadas en los actores
-que interactúan directa o indirectamente con la plataforma y cómo se satisfacen los diferentes intereses de los actores. El plan de negocio usa esos intereses y problemas y los convierte en una forma de generar rentabilidad.
+El plan de negocio de EduTrace parte de lo que se construyó en la fase de análisis, con ello los perfiles de los usuarios que se construyeron en especial con el
+\textit{Value Proposition Canvas} mostraron que tanto el estudiante como el profesor tienen problemas diferentes en torno a la misma problemática, pues el estudiante
+no sabe qué hacer después de un error y termina con dependencia de la IA de una forma negativa para obtener la respuesta, mientras que el profesor no tiene tiempo para dar una retroalimentación de calidad a todos sin perder el control sobre la nota.
+En el modelo de negocio planteado es un modelo \textit{freemium} en el que el negocio no depende de una sola venta.
+El plan de negocio usa esos intereses y problemas y los convierte en una forma de generar rentabilidad con la retroalimentación al estudiante y las ganas de aprender de forma directa del estudiante, enfocado hacia ese entrenamiento que necesita.
+
 \subsubsection{Plan de mercadeo}
-El cliente principal de EduTrace son las instituciones educativas, que son representadas en la práctica por la dirección del departamento y sección que ofrece los cursos de programación, porque es quien decide adoptar la plataforma y quien puede ofrecer una remuneración por ella. 
-Al ser los usuarios principales el profesor que la usa para revisar y aprobar la retroalimentación al estudiante y el estudiante que en este modelo no paga, 
-por lo tanto la institución es el principal cliente como conjunto a partir de las universidades bajo el modelo de presentar una mejor retroalimentación formativa, menos tiempo docente invertido en revisar y una mejora en el rendimiento de los estudiantes con una retroalimentación mucho más amplia. 
+El modelo de negocio combina cinco patrones del Business Model Navigator \cite{28}.
+El núcleo del negocio, desde el primer año, lo forman \textit{Freemium}, porque el profesor y sus estudiantes usan gratis la clase supervisada, \textit{Subscription}, porque el estudiante que quiere practicar más paga la suscripción Plus, y \textit{Add-on}, porque se venden módulos puntuales como el pack de parciales.
+El crecimiento, desde el segundo año, lo forman \textit{Make More of It}, porque el motor que ya se construyó, con la compilación segura, la IA local y la revisión del profesor, se reutiliza para otros públicos, y \textit{White Label}, porque una universidad u organización puede licenciar esa base con su propia marca.
+
+Con ello, los usuarios principales son el profesor, que crea su clase gratis y revisa y aprueba la retroalimentación, y el estudiante, que la recibe sin pagar y decide si quiere Plus.
+El profesor es también el principal canal de entrada, porque cada profesor que abre su clase trae entre 30 y 40 estudiantes sin que haya que venderle a cada uno.
+Las universidades y organizaciones son el tercer cliente, el de las licencias, y les interesa porque obtienen una mejor retroalimentación formativa, menos tiempo docente invertido en revisar y la plataforma instalada en su propia infraestructura.
+
 
 Como se vio en el roadmap, el mercado total lo forman cerca de 144.000 inscripciones al año en el núcleo de ingeniería de sistemas, telemática y afines, y el mercado atendible se acerca a 43.000 inscritos al año en ingeniería de sistemas, en un programa que ofrecían 175 instituciones activas.
-El mercado que se puede obtener en los primeros años es la Javeriana, con Introducción a la Programación y Programación Avanzada, y a partir de 2029 un pequeño grupo de universidades que repliquen el piloto.
-Como se mostrará en el plan financiero, el negocio se sostiene con cerca del 7~\% del mercado atendible, lo que hace que el objetivo sea exigente pero alcanzable dentro de los parámetros establecidos y con el uso de otras plataformas de competencia.
+El mercado que se puede obtener en el primer año son los cerca de 1.300 estudiantes al año de Introducción a la Programación de la Javeriana, y a partir del segundo año los estudiantes y profesores de otras universidades del país, además de los nuevos públicos que se mencionaron.
+
 
 La competencia de mercado se divide en tres grupos, los mismos de la tabla comparativa de la fase de análisis, la cual juega un papel importante en cómo se desarrolla el plan de mercadeo.
 Los autograders califican de forma automática, pero no explican al estudiante qué hacer después ni dejan la decisión en manos del profesor.
 Los chats de IA de uso general son gratuitos y ya los usa el 69,6~\% de los estudiantes, pero le entregan la respuesta directamente y el profesor no sabe qué se le dijo ni cómo seguir apoyando en el proceso del estudiante y en su aprendizaje.
 Herramientas como CodeRabbit revisan código con IA, pero están pensadas para equipos profesionales que buscan velocidad, no para estudiantes que están aprendiendo.
 
-EduTrace se diferencia porque combina tres diferentes elementos pedagógicos y tecnológicos: el profesor aprueba todo lo que llega al estudiante, la retroalimentación siempre termina en el siguiente paso sin revelar la solución, y la IA funciona de acuerdo a los parámetros y condiciones oficiales de las diferentes materias.
-A pesar de ello el principal competidor real es la costumbre y radica en cómo el estudiante use la plataforma: que el estudiante siga usando un chat gratuito y que el profesor siga revisando como siempre y con ello se anima al estudiante a que intente, con ayuda de una herramienta útil y de una forma responsable, 
+
+EduTrace se diferencia porque combina tres diferentes elementos pedagógicos y tecnológicos, el profesor aprueba todo lo que llega al estudiante, la retroalimentación siempre termina en el siguiente paso sin revelar la solución, y la IA funciona de acuerdo a los parámetros y condiciones oficiales de las diferentes materias.
+
+A pesar de ello el principal problema real es la costumbre y radica en cómo el estudiante use la plataforma, que el estudiante siga usando un chat gratuito y que el profesor siga revisando como siempre, y por eso el nivel gratuito es tan importante, porque deja probar la plataforma sin ningún costo y con ello se anima al estudiante a que intente, con ayuda de una herramienta útil y de una forma responsable,
 las diferentes funcionalidades y con ello acercarse a un entorno de aprendizaje.
 
-El modelo de licencia de la plataforma se propone de núcleo abierto, usando una licencia abierta, de modo que cualquier institución pueda auditarlo, mientras que la versión institucional, que incluye la integración con Campus Virtual, los indicadores para el docente, la actualización de modelos y el soporte, se ofrece por suscripción que asume la institución al momento de comprarla.
-Los ingresos provienen de tres fuentes, que corresponden a patrones del Business Model Navigator.
-La principal es una suscripción por estudiante y por semestre, que da un ingreso recurrente y crece con el tamaño de cada cliente que asume la institución al pagarla cada semestre, la segunda es el cobro único por implementar la plataforma en cada universidad, integrarla con su sistema académico y capacitar a sus docentes, y la tercera son módulos adicionales que una institución puede contratar según sus necesidades, como nuevos lenguajes de programación o reportes ampliados con una descripción más detallada de los errores y falencias de los estudiantes.
-El precio base se fija en \$20.000 por estudiante por semestre y en \$4 millones por implementación, y los módulos adicionales se cotizan aparte dependiendo del tamaño.
-Se espera que ese precio esté por debajo del valor del tiempo docente que la plataforma ahorra por estudiante, de modo que a la institución le cueste menos pagar la suscripción que seguir como está, y ese costo-beneficio se comprobará con la línea base de tiempo docente que se tome en el piloto.
 
-Para saber si el mercadeo funciona se seguirán cuatro indicadores diferentes, el número de cursos activos en la plataforma, el número de docentes que la usan cada semestre, la retención de universidades, medida como el porcentaje de instituciones que renuevan su suscripción, y la proporción de pilotos que terminan convirtiéndose en clientes.
-De ellos, la retención de universidades es el más importante, porque una universidad que renueva es la mejor señal de que la plataforma le resulta útil.
+Los ingresos provienen de tres fuentes, que corresponden a los patrones anteriores.
+La principal es la suscripción Plus, que paga el estudiante que quiere practicar más, a \$49.900 por semestre, y que incluye el modo práctica con pistas graduadas, el banco de ejercicios y el historial de su progreso.
+La segunda son los módulos, desde \$19.900, como el pack de preparación para parciales o una retroalimentación ampliada de sus entregas.
+La tercera son las licencias, de \$8 millones al año, para las universidades y organizaciones que usan la base de EduTrace con su propia instalación, su marca y la integración con su plataforma académica.
+Estos precios no son datos del mercado sino decisiones del negocio, que se validarán con los estudiantes, pero como referencia, el plan Expert de Platzi cuesta 249 dólares al año \cite{37}, por lo que Plus queda muy por debajo de lo que ya paga un estudiante por aprender programación en línea.
+
+
+Para llegar a los estudiantes se usan tres canales diferentes.
+El primero son los profesores embajadores, que usan EduTrace gratis y traen a su clase, empezando por las secciones de Introducción a la Programación de la Javeriana, que ya conocen la plataforma, y siguiendo con profesores de otras universidades.
+El segundo son las campañas en temporada de parciales, que es cuando más se bloquea un estudiante, y en las que se ofrecen siete días de Plus gratis para que lo pruebe cuando más lo necesita.
+El tercero son las redes sociales, con contenido corto como el error de la semana, en el que se explica un error típico de C++ en pocos segundos y se termina con la pregunta de qué sigue.
+
+
+Para saber si el mercadeo funciona se seguirán cuatro indicadores diferentes, el número de usuarios gratuitos activos, la proporción de ellos que pasa a Plus, la renovación de Plus de un semestre a otro y el número de universidades con licencia.
+De ellos, la conversión a Plus es el más importante, porque un estudiante que decide pagar es la mejor señal de que la plataforma le resulta útil.
+Como referencia de lo que es alcanzable, Duolingo, que usa el mismo modelo, tenía en el tercer trimestre de 2025 cerca de 11,5 millones de suscriptores de pago sobre 135,3 millones de usuarios activos mensuales, es decir, alrededor del 8,5~\% \cite{38}, mientras que el plan de EduTrace asume entre el 4~\% y el 5~\%.
+
 
 \subsubsection{Plan financiero}
 
-El plan financiero se proyecta a tres años, de 2027 a 2029, siguiendo las etapas del roadmap, y todos los costos que usa están tomados de fuentes verificables con los diferentes costos fijos y variables que se desprenden de ello.
+
+El plan financiero se proyecta a tres años contados desde el lanzamiento, siguiendo las etapas del roadmap, y los costos que usa están tomados de fuentes verificables o se indican como supuestos.
 El costo más importante del negocio es el de las personas. Según 45 salarios reportados en Indeed con corte a septiembre de 2026 \cite{30}, un desarrollador junior gana en promedio \$2.806.818 al mes en Colombia.
+
 A ese salario la empresa debe sumarle el auxilio de transporte de \$249.095 \cite{32}, porque el salario no supera dos salarios mínimos, que en 2026 equivalen a \$3.501.810 \cite{31}; los aportes a pensión (12~\%), riesgos laborales de clase I (0,522~\%) y caja de compensación (4~\%); y la prima, las cesantías, sus intereses y las vacaciones.
-Con todo esto, un desarrollador le cuesta a la empresa \$4.176.484 al mes, cerca de 1,49 veces su salario, y como la jornada máxima es de 42 horas semanales desde el 15 de julio de 2026 \cite{33}, cada hora de trabajo cuesta unos \$22.948.
-El plan prevé 900 horas del equipo en 2027, 1.080 en 2028 y 2.160 en 2029, lo que equivale a pasar de menos de medio desarrollador de tiempo completo a uno completo, y dentro de esas horas está el tiempo dedicado a la gestión comercial, y aparte se reservan unas 40 al año para evaluar y actualizar los modelos de IA.
+Con todo esto, un desarrollador de tiempo completo le cuesta a la empresa \$4.176.484 al mes, cerca de 1,49 veces su salario, y como la jornada máxima es de 42 horas semanales desde el 15 de julio de 2026 \cite{33}, cada hora de trabajo cuesta unos \$22.948.
+El plan prevé un equipo que crece de una persona en el primer año a dos en el segundo y tres en el tercero, con dedicación parcial porque los socios combinan el proyecto con sus estudios, a razón de unos \$33,2 millones por persona al año, y dentro de ese rubro de equipo y operación están también la gestión comercial, la contabilidad y la actualización de los modelos de IA.
 
-La contabilidad de una pyme pequeña cuesta entre \$800.000 y \$1.200.000 al mes en Bogotá, según tarifas de mercado de 2026 \cite{34}, y el plan toma el valor inferior desde que la empresa empieza a operar en el segundo semestre de 2027. No se asume un costo sobre el alojamiento del servidor pues, al ser los datos institucionales, se manejaría en la propia plataforma e infraestructura de 
-las diferentes universidades.
 
-En cuanto a los ingresos, el precio de la suscripción y el de la implementación no son datos del mercado sino decisiones del negocio.
-El plan fija \$20.000 por estudiante por semestre y \$4 millones por implementar la plataforma en cada universidad, y se plantea que la Pontificia Universidad Javeriana sea el primer cliente desde el segundo semestre de 2027, con una meta de aproximadamente 650 estudiantes por semestre entre Introducción a la Programación y Programación Avanzada, y que en 2029 se sumen dos universidades con otros 650 estudiantes cada una.
+A esto se suman la publicidad, con \$4, \$10 y \$18 millones en los tres años, que es un supuesto proporcional al tamaño del negocio, y los servidores y pagos, que incluyen los servidores con GPU que se suman a medida que crecen los usuarios y la comisión de la pasarela de pagos, que en el caso de Wompi es de 2,99~\% más IVA y \$600 por transacción con tarjeta \cite{39}.
 
+
+En cuanto a los ingresos, se asume que cada estudiante Plus deja cerca de \$110.000 al año, que corresponden a dos semestres de Plus y, en promedio, unos \$20.000 en módulos.
+El plan asume que el 4~\% de los usuarios gratuitos pasa a Plus en el primer año y el 5~\% en los siguientes, lo que da 140, 545 y 1.270 estudiantes Plus, y que dos universidades firman licencia en el segundo año y cuatro en el tercero.
 La Tabla~\ref{tab:proyeccion} muestra la proyección resultante.
+
 
 \begin{table}[htbp]
 \centering
@@ -908,74 +988,113 @@ La Tabla~\ref{tab:proyeccion} muestra la proyección resultante.
 \label{tab:proyeccion}
 \begin{tabular}{|p{4.9cm}|r|r|r|}
 \hline
-\textbf{Concepto} & \textbf{2027} & \textbf{2028} & \textbf{2029} \\
+\textbf{Concepto} & \textbf{Año 1} & \textbf{Año 2} & \textbf{Año 3} \\
 \hline
-Suscripciones & 13,0 & 26,0 & 78,0 \\
-Implementaciones & 4,0 & 0,0 & 8,0 \\
+Usuarios gratuitos (aprox.) & 3.500 & 10.900 & 25.400 \\
+Estudiantes Plus & 140 & 545 & 1.270 \\
 \hline
-\textbf{Total de ingresos} & \textbf{17,0} & \textbf{26,0} & \textbf{86,0} \\
+Plus y módulos & 15,4 & 60,0 & 140,0 \\
+Licencias (\$8 millones) & 0,0 & 16,0 & 32,0 \\
 \hline
-Horas del equipo & 20,7 & 24,8 & 49,6 \\
-Actualización de modelos & 0,9 & 0,9 & 0,9 \\
-Contabilidad & 4,8 & 9,6 & 9,6 \\
+\textbf{Total de ingresos} & \textbf{15,4} & \textbf{76,0} & \textbf{172,0} \\
 \hline
-\textbf{Total de costos} & \textbf{26,4} & \textbf{35,3} & \textbf{60,1} \\
+Equipo y operación & 33,2 & 66,4 & 99,6 \\
+Publicidad & 4,0 & 10,0 & 18,0 \\
+Servidores y pagos & 0,4 & 4,3 & 9,6 \\
 \hline
-\textbf{Resultado del año} & \textbf{$-$9,4} & \textbf{$-$9,3} & \textbf{25,9} \\
-Resultado acumulado & $-$9,4 & $-$18,7 & 7,2 \\
+\textbf{Total de costos} & \textbf{37,6} & \textbf{80,7} & \textbf{127,2} \\
+\hline
+\textbf{Resultado del año} & \textbf{-22,2} & \textbf{-4,7} & \textbf{44,8} \\
+Resultado acumulado & -22,2 & -26,9 & 17,9 \\
 \hline
 \end{tabular}
 \end{table}
 
-Los dos primeros años tienen pérdidas, algo esperable porque en ese periodo solo se tiene un único cliente y su suscripción no alcanza a cubrir el equipo.
-El cambio llega en 2029, cuando la entrada de dos universidades deja una utilidad de \$25,9 millones, suficiente para recuperar lo perdido en los años anteriores y cerrar el periodo con un acumulado positivo de \$7,2 millones.
 
-El punto de equilibrio se calcula con los costos de 2029, cuando la empresa ya opera con un desarrollador de tiempo completo, dividiendo los costos anuales entre los ingresos que deja cada estudiante en el año, es decir, entre dos veces el precio por semestre.
-Con costos de \$60,1 millones, el negocio se sostiene con unos 1.500 estudiantes por semestre, lo que se alcanza con la Javeriana y dos universidades de tamaño similar, y equivale a cerca del 7~\% del mercado atendible.
+Los dos primeros años tienen pérdidas, algo esperable porque en ese periodo la plataforma apenas está ganando usuarios y los ingresos todavía no alcanzan a cubrir el equipo.
+El segundo año el negocio queda cerca del punto de equilibrio, y el cambio llega en el tercer año, cuando la suma de estudiantes Plus y licencias deja una utilidad de \$44,8 millones, suficiente para recuperar los \$26,9 millones invertidos en los años anteriores y cerrar el periodo con un acumulado positivo de \$17,9 millones.
+
+
+Para evaluar si el proyecto vale la pena se usa una tasa de oportunidad (TIO) del 20~\%, que parte de la tasa de política monetaria del Banco de la República, de 12,25~\% \cite{40}, y le suma una prima por el riesgo de un emprendimiento que apenas comienza.
+Con esa tasa, y tomando los flujos al final de cada año, se obtienen los indicadores de la Tabla~\ref{tab:indicadores}.
+
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Indicadores financieros de EduTrace.}
+\label{tab:indicadores}
+\begin{tabular}{|p{4.9cm}|r|}
+\hline
+\textbf{Indicador} & \textbf{Valor} \\
+\hline
+Tasa interna de retorno (TIR) & 31,9~\% \\
+Valor presente neto (VPN) con TIO del 20~\% & \$4,2 millones \\
+Inversión inicial & \$26,9 millones \\
+Recuperación de la inversión & 2,6 años \\
+Margen neto en el año 3 & 26~\% \\
+\hline
+\end{tabular}
+\end{table}
+
+
+La TIR de 31,9~\% supera la tasa de oportunidad sin ser exagerada, y el VPN es positivo pero modesto, que es lo que se espera de un negocio pequeño que arranca con un equipo de estudiantes.
+El punto de equilibrio se calcula con los costos del tercer año y las cuatro licencias, dividiendo los costos que no cubren las licencias entre lo que deja cada estudiante Plus en el año, y da unos 850 estudiantes Plus, que se alcanzan con cerca de 17.000 usuarios gratuitos, una cifra por debajo del mercado atendible de 43.000 inscritos al año.
+
+
 
 
 \subsection{Conclusiones y trabajo futuro}
 Este proyecto partió de un problema concreto en la enseñanza de la programación: los cursos introductorios no logran sostener una retroalimentación formativa efectiva, y la salida fácil, que es automatizar la calificación, deja al docente por fuera justo en el momento en que el estudiante más lo necesita.
 A lo largo de las cuatro fases se buscó responder cómo las tecnologías de la información pueden apoyar esa retroalimentación sin reemplazar el criterio del profesor, y la respuesta que deja el trabajo es EduTrace como prototipo funcional, una plataforma en la que la inteligencia artificial propone y apoya la decisión del docente y el aprendizaje del estudiante.
 
+
 La fase de contexto mostró que el problema no era la cantidad de retroalimentación sino su calidad. La mayoría de los estudiantes encuestados percibía el curso como difícil, pero más de la mitad consideraba adecuada la cantidad de retroalimentación que recibía, mientras que el 69,6~\% ya acudía a la IA como su principal fuente de ayuda.
 Ese hallazgo cambió el enfoque del proyecto y cómo se abordaba, de dar más comentarios a dar comentarios de calidad, centrados en lo que Hattie y Timperley llaman el siguiente paso, y de canalizar hacia el aprendizaje un uso de la IA que ya existía, pero que ocurría sin el profesor.
 
+
 La fase de análisis convirtió ese diagnóstico en requisitos. Los mapas de empatía y los dos perfiles del \textit{Value Proposition Canvas} dejaron claro que el estudiante y el profesor tienen necesidades distintas, y que quien se beneficia, quien decide y quien paga son actores diferentes.
-De ahí salieron 23 requisitos funcionales y 16 no funcionales, todos derivados de la evidencia que se pudo recolectar en la fase de análisis, y una comparación con las soluciones existentes que mostró el vacío que ninguna cubría. 
+De ahí salieron 23 requisitos funcionales y 16 no funcionales, todos derivados de la evidencia que se pudo recolectar en la fase de análisis, y una comparación con las soluciones existentes que mostró el vacío que ninguna cubría.
+
 
 La fase de diseño, guiada por la ciencia del diseño, construyó y evaluó el artefacto. El prototipo cumple los 26 requisitos funcionales, incluidos los tres que se agregaron durante su construcción, y 12 de los 16 no funcionales, y los cuatro restantes no dependen del código sino de una auditoría legal, del uso con estudiantes reales o de la integración con Campus Virtual.
 La prueba de carga con 200 entregas mostró que la plataforma prepara todas las propuestas con una demora máxima de 1 hora y 21 minutos, muy por debajo del umbral de cinco horas, y las pruebas automatizadas y la revisión de accesibilidad se ejecutan en cada cambio.
 Más allá de las cifras, la decisión de arquitectura más importante fue que la propuesta de la IA nunca llega directamente al estudiante, queda como borrador hasta que el profesor la aprueba, la edita o la descarta, de modo que la supervisión humana guía el desarrollo de la plataforma.
-A esto se suma que el modelo de IA se orienta a correr dentro de la universidad, por lo que el código y los datos de los estudiantes no salen de ella.
+A esto se suma que el modelo de IA corre en servidores propios y no en servicios externos, por lo que el código y los datos de los estudiantes no se comparten con terceros.
 
-La fase de proyección mostró que la plataforma puede sostenerse en el tiempo. El roadmap organiza su evolución en tres etapas, un piloto, la adopción en la Javeriana y la expansión a otras universidades, y cada una avanza solo si se cumple un criterio medible, lo que evita escalar algo que todavía no ha demostrado su valor.
-El modelo de negocio convierte la plataforma en una empresa que vende a instituciones educativas, con un núcleo abierto y una versión institucional por suscripción.
-Con costos tomados de fuentes verificables y una meta de 650 estudiantes por semestre en cada universidad, el negocio sería rentable desde 2029, y se espera que para la universidad la suscripción cueste menos que el tiempo docente que ahorra, algo que el piloto debe confirmar.
 
-La plataforma cuenta con espacio para crecer sin alterar su objetivo central.
+La fase de proyección mostró que la plataforma puede sostenerse en el tiempo. El roadmap organiza su evolución en tres etapas, el lanzamiento en la Javeriana, el crecimiento en Colombia y la expansión a nuevos públicos, y cada una avanza solo si se cumple un criterio medible, lo que evita escalar algo que todavía no ha demostrado su valor.
+El modelo de negocio \textit{freemium} convierte la plataforma en una empresa que no depende de una sola venta: el profesor y su clase la usan gratis, el estudiante que quiere practicar más paga Plus, y las universidades y organizaciones pagan una licencia por tener la base con su propia instalación.
+Con costos tomados de fuentes verificables y supuestos explícitos, el negocio sería rentable desde el tercer año, con una TIR del 31,9~\% y un VPN positivo, y se espera que los precios se confirmen con los propios estudiantes.
+
+
+La plataforma cuenta con espacio para crecer sin alterar su objetivo central.
 El primer paso natural es ampliar los lenguajes de programación: hoy EduTrace compila C++ y sumar Python y Java, cada uno con su propio entorno aislado y su analizador de calidad, le permitiría llegar a cursos como Estructuras de Datos y a los programas que enseñan a programar con otros lenguajes.
+
 
 En la misma línea, la plataforma podría pasar de ejercicios de un único archivo a proyectos completos, conectándose con repositorios de GitHub para que el estudiante tenga feedback de su trabajo sobre la marcha, conforme lo va construyendo y no solamente al momento de entregarlos.
 
+
 Otra línea de crecimiento es que la IA aprenda del propio docente.
-Cada vez que un profesor edita una propuesta, la plataforma guarda los cambios y con esos datos, anonimizados y sin salir del servidor de la institución, el modelo podría ajustarse para que sus propuestas se parezcan cada vez más al criterio y al tono de quien las aprueba.
+Cada vez que un profesor edita una propuesta, la plataforma guarda los cambios y con esos datos, anonimizados y sin salir de los servidores de EduTrace o de la institución con licencia, el modelo podría ajustarse para que sus propuestas se parezcan cada vez más al criterio y al tono de quien las aprueba.
 De esa manera, la retroalimentación sería cada vez más fiel a la voz del docente, que es justamente lo que el proyecto busca amplificar.
 A esto se añade la evaluación periódica de modelos más precisos, que ya la plataforma permite hacer con sus propios casos de prueba antes de reemplazar el modelo actual.
+
 
 También la plataforma puede aportar más información para la toma de decisiones.
 Los niveles por RAE, los errores más comunes y las alertas tempranas que hoy se ven por clase se podrían consolidar por semestres y por programa, para que la dirección académica identifique qué temas les cuestan más a los estudiantes año tras año y ajuste el currículo con datos.
 Además, la integración con Campus Virtual podría extenderse a otras plataformas académicas como Moodle o Canvas, y la interfaz podría estar disponible en inglés, lo cual abre la puerta a instituciones fuera de Colombia.
 
-En el negocio, cada una de estas funciones puede convertirse en un módulo adicional de la versión institucional, de modo que la oferta crece por capas: una suscripción base por estudiante y módulos que cada universidad contrata según sus necesidades, como nuevos lenguajes, analítica para la dirección del programa o integración con su plataforma académica.
+
+En el negocio, cada una de estas funciones puede convertirse en una nueva capa de la oferta: funciones de Plus para el estudiante, módulos que se compran por separado y funciones de la licencia para las universidades, como nuevos lenguajes, analítica para la dirección del programa o integración con su plataforma académica.
 Tampoco el mercado se limita a las universidades.
-Las instituciones técnicas y tecnológicas, el SENA y los programas de formación en programación tienen el mismo problema a la hora de dar retroalimentación de calidad a muchos estudiantes, y el modelo local es especialmente atractivo para instituciones que no pueden enviar los datos de sus estudiantes a servicios externos.
-Con una base de clientes en Colombia, el siguiente paso sería América Latina, donde el idioma es el mismo y los cursos introductorios de programación tienen las mismas dificultades.
+Las instituciones técnicas y tecnológicas, el SENA, los colegios, los bootcamps y los programas para adultos mayores tienen el mismo problema a la hora de dar retroalimentación de calidad a muchos estudiantes, y la licencia de marca blanca con el modelo local es especialmente atractiva para instituciones que no pueden enviar los datos de sus estudiantes a servicios externos.
+Con una base de usuarios en Colombia, el siguiente paso sería América Latina, donde el idioma es el mismo y los cursos introductorios de programación tienen las mismas dificultades.
 Con esa expansión, la alianza con la universidad permite a EduTrace acceder, como socio tecnológico, a convocatorias de investigación como ColombIA Inteligente de Minciencias \cite{35}.
 
-En todo caso, el desarrollo de EduTrace debe respetar la misma regla que presidió su diseño: cada función nueva tiene que ampliar la capacidad del profesor y nunca sustituirla.
-Si esa regla se mantiene, la plataforma puede pasar de ser una herramienta para un curso a convertirse en la forma en que muchas instituciones incorporan la inteligencia artificial en la enseñanza de la programación, sin quitarle el lugar que le corresponde al docente.
 
+En todo caso, el desarrollo de EduTrace debe respetar la misma regla que presidió su diseño: cada función nueva tiene que ampliar la capacidad del profesor y nunca sustituirla.
+Si esa regla se mantiene, la plataforma puede pasar de ser una herramienta para un curso a convertirse en la forma en que muchas instituciones y estudiantes incorporan la inteligencia artificial en la enseñanza de la programación, sin quitarle el lugar que le corresponde al docente.
 %\addtolength{\textheight}{-12cm}   % This command serves to balance the column lengths
                                   % on the last page of the document manually. It shortens
                                   % the textheight of the last page by a suitable amount.
@@ -1063,9 +1182,26 @@ Si esa regla se mantiene, la plataforma puede pasar de ser una herramienta para 
 
 \bibitem{33} Congreso de la República de Colombia, “Ley 2101 de 2021, por medio de la cual se reduce la jornada laboral semanal de manera gradual, sin disminuir el salario de los trabajadores y se dictan otras disposiciones,” Bogotá, Colombia, 15 de jul. de 2021.
 
-\bibitem{34} CuantoMeCuesta, “¿Cuánto cuesta un contador en Colombia? Honorarios 2026,” abr. de 2026. [En línea]. Disponible: https://cuantomecuesta.com/co/contador/
-
 \bibitem{35} Ministerio de Ciencia, Tecnología e Innovación, “Convocatoria ColombIA Inteligente 2026,” mar. de 2026. [En línea]. Disponible: https://minciencias.gov.co/sala\_de\_prensa/minciencias-abre-convocatoria-colombia-inteligente-2026-para-financiar-soluciones-con
+
+\bibitem{36} Forbes Colombia, ``La economía plateada en Colombia,'' 14 de septiembre de 2026. [En línea]. Disponible: https://forbes.co/2026/09/14/economia-y-finanzas/la-economia-plateada-en-colombia/
+
+\bibitem{37} Platzi, ``Precios,'' 2026. [En línea]. Disponible: https://platzi.com/precios/
+
+\bibitem{38} Duolingo, Inc., ``Q3 2025 Shareholder Letter,'' U.S. Securities and Exchange Commission, 2025. [En línea]. Disponible: https://www.sec.gov/Archives/edgar/data/1562088/000162828025049514/q3fy25duolingo9-30x25share.htm
+
+\bibitem{39} Guía de Software, ``Mejor pasarela de pago en Colombia,'' 2026. [En línea]. Disponible: https://www.guiadesoftware.com/blog/mejor-pasarela-pago-colombia
+
+\bibitem{40} Banco de la República, ``Reunión de la Junta Directiva, noviembre de 2026,'' 2026. [En línea]. Disponible: https://www.banrep.gov.co/es/noticias/calendario-actividades-junta-directiva/reunion-noviembre-2026
+
+
+
+
+
+
+
+
+
 
 
 
