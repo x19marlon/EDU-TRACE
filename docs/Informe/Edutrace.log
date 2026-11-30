@@ -1,0 +1,682 @@
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026/Arch Linux) (preloaded format=pdflatex 2026.10.25)  25 NOV 2026 00:09
+entering extended mode
+ restricted \write18 enabled.
+ %&-line parsing enabled.
+**Edutrace.tex
+(./Edutrace.tex
+LaTeX2e <2025-11-01>
+L3 programming layer <2026-01-19>
+(./ieeeconf.cls
+
+LaTeX Warning: You have requested document class `ieeeconf',
+               but the document class provides `cssconf'.
+
+Document Class: cssconf 2004/1/15 revision V1.6b by Pradeep Misra
+\@IEEEtrantmpdimenA=\dimen148
+\@IEEEtrantmpdimenB=\dimen149
+\@IEEEtrantmpcountA=\count275
+\@IEEEtrantmpcountB=\count276
+\@IEEEtrantmptoksA=\toks17
+LaTeX Font Info:    Trying to load font information for OT1+ptm on input line 7
+94.
+(/usr/share/texmf-dist/tex/latex/psnfss/ot1ptm.fd
+File: ot1ptm.fd 2001/06/04 font definitions for OT1/ptm.
+)
+\@IEEEnormalsizefontbaselineskip=\skip49
+
+-- This is a 10 point document.
+\normalsizebaselineskip=\skip50
+\normaljot=\skip51
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <5> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <5> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <7> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <7> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <8> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <8> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <9> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <9> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <10> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <10> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <11> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <11> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <12> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <12> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <16> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <16> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <20> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <20> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+LaTeX Font Info:    Font shape `OT1/ptm/bx/n' in size <24> not available
+(Font)              Font shape `OT1/ptm/b/n' tried instead on input line 1113.
+LaTeX Font Info:    Font shape `OT1/ptm/bx/it' in size <24> not available
+(Font)              Font shape `OT1/ptm/b/it' tried instead on input line 1113.
+
+\IEEEilabelindentA=\dimen150
+\IEEEilabelindentB=\dimen151
+\IEEEilabelindent=\dimen152
+\IEEEelabelindent=\dimen153
+\IEEEdlabelindent=\dimen154
+\labelindent=\dimen155
+\IEEEiednormlabelsep=\dimen156
+\IEEEiedmathlabelsep=\dimen157
+\IEEEiedtopsep=\skip52
+\c@section=\count277
+\c@subsection=\count278
+\c@subsubsection=\count279
+\c@paragraph=\count280
+\c@IEEEsubequation=\count281
+\abovecaptionskip=\skip53
+\belowcaptionskip=\skip54
+\c@figure=\count282
+\c@table=\count283
+\@IEEEeqnnumcols=\count284
+\@IEEEeqncolcnt=\count285
+\@IEEEtmpitemindent=\dimen158
+\c@biography=\count286
+\@IEEEtranrubishbin=\box53
+)
+** ATTENTION: Overriding command lockouts (line 8).
+** ATTENTION: Overriding IEEE standard margins (line 10).
+(/usr/share/texmf-dist/tex/latex/base/inputenc.sty
+Package: inputenc 2024/02/08 v1.3d Input encoding file
+\inpenc@prehook=\toks18
+\inpenc@posthook=\toks19
+)
+(/usr/share/texmf-dist/tex/latex/base/fontenc.sty
+Package: fontenc 2025/07/18 v2.1d Standard LaTeX package
+LaTeX Font Info:    Trying to load font information for T1+ptm on input line 11
+6.
+
+(/usr/share/texmf-dist/tex/latex/psnfss/t1ptm.fd
+File: t1ptm.fd 2001/06/04 font definitions for T1/ptm.
+))
+(/usr/share/texmf-dist/tex/latex/graphics/graphicx.sty
+Package: graphicx 2024/12/31 v1.2e Enhanced LaTeX Graphics (DPC,SPQR)
+
+(/usr/share/texmf-dist/tex/latex/graphics/keyval.sty
+Package: keyval 2022/05/29 v1.15 key=value parser (DPC)
+\KV@toks@=\toks20
+)
+(/usr/share/texmf-dist/tex/latex/graphics/graphics.sty
+Package: graphics 2024/08/06 v1.4g Standard LaTeX Graphics (DPC,SPQR)
+
+(/usr/share/texmf-dist/tex/latex/graphics/trig.sty
+Package: trig 2023/12/02 v1.11 sin cos tan (DPC)
+)
+(/usr/share/texmf-dist/tex/latex/graphics-cfg/graphics.cfg
+File: graphics.cfg 2016/06/04 v1.11 sample graphics configuration
+)
+Package graphics Info: Driver file: pdftex.def on input line 106.
+
+(/usr/share/texmf-dist/tex/latex/graphics-def/pdftex.def
+File: pdftex.def 2025/09/29 v1.2d Graphics/color driver for pdftex
+))
+\Gin@req@height=\dimen159
+\Gin@req@width=\dimen160
+)
+(/usr/share/texmf-dist/tex/latex/tools/array.sty
+Package: array 2025/09/25 v2.6n Tabular extension package (FMi)
+\col@sep=\dimen161
+\ar@mcellbox=\box54
+\extrarowheight=\dimen162
+\NC@list=\toks21
+\extratabsurround=\skip55
+\backup@length=\skip56
+\ar@cellbox=\box55
+)
+(/usr/share/texmf-dist/tex/latex/l3backend/l3backend-pdftex.def
+File: l3backend-pdftex.def 2025-10-09 L3 backend support: PDF output (pdfTeX)
+\l__color_backend_stack_int=\count287
+)
+(./Edutrace.aux)
+\openout1 = `Edutrace.aux'.
+
+LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 76.
+LaTeX Font Info:    ... okay on input line 76.
+LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 76.
+LaTeX Font Info:    ... okay on input line 76.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 76.
+LaTeX Font Info:    ... okay on input line 76.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 76.
+LaTeX Font Info:    ... okay on input line 76.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 76.
+LaTeX Font Info:    ... okay on input line 76.
+LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 76.
+LaTeX Font Info:    ... okay on input line 76.
+LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 76.
+LaTeX Font Info:    ... okay on input line 76.
+ (/usr/share/texmf-dist/tex/context/base/mkii/supp-pdf.mkii
+[Loading MPS to PDF converter (version 2006.09.02).]
+\scratchcounter=\count288
+\scratchdimen=\dimen163
+\scratchbox=\box56
+\nofMPsegments=\count289
+\nofMParguments=\count290
+\everyMPshowfont=\toks22
+\MPscratchCnt=\count291
+\MPscratchDim=\dimen164
+\MPnumerator=\count292
+\makeMPintoPDFobject=\count293
+\everyMPtoPDFconversion=\toks23
+) (/usr/share/texmf-dist/tex/latex/epstopdf-pkg/epstopdf-base.sty
+Package: epstopdf-base 2020-01-24 v2.11 Base part for package epstopdf
+Package epstopdf-base Info: Redefining graphics rule for `.eps' on input line 4
+85.
+
+(/usr/share/texmf-dist/tex/latex/latexconfig/epstopdf-sys.cfg
+File: epstopdf-sys.cfg 2010/07/13 v1.3 Configuration of (r)epstopdf for TeX Liv
+e
+))
+LaTeX Font Info:    Calculating math sizes for size <11> on input line 78.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <11> on input line 78.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <7.69997> on input line 78.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <5.5> on input line 78.
+ [1{/var/lib/texmf/fonts/map/pdftex/updmap/pdftex.map}{/usr/share/texmf-dist/fo
+nts/enc/dvips/base/8r.enc}
+
+
+]
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <8> on input line 114.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <6> on input line 114.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <5> on input line 114.
+ [2] [3] [4]
+<images/Design Thinking.png, id=19, 743.02594pt x 761.84625pt>
+File: images/Design Thinking.png Graphic file (type png)
+<use images/Design Thinking.png>
+Package pdftex.def Info: images/Design Thinking.png  used on input line 246.
+(pdftex.def)             Requested size: 245.71811pt x 251.94478pt.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <7> on input line 254.
+ [5]
+<images/Mapa Empatia Juan Camilo.png, id=25, 1782.66pt x 1334.73656pt>
+File: images/Mapa Empatia Juan Camilo.png Graphic file (type png)
+<use images/Mapa Empatia Juan Camilo.png>
+Package pdftex.def Info: images/Mapa Empatia Juan Camilo.png  used on input lin
+e 298.
+(pdftex.def)             Requested size: 245.71811pt x 183.9698pt.
+ [6 <./images/Design Thinking.png>]
+<images/Mapa Empatia Estudiantes.png, id=30, 1791.69376pt x 1309.89375pt>
+File: images/Mapa Empatia Estudiantes.png Graphic file (type png)
+<use images/Mapa Empatia Estudiantes.png>
+Package pdftex.def Info: images/Mapa Empatia Estudiantes.png  used on input lin
+e 309.
+(pdftex.def)             Requested size: 245.71811pt x 179.62625pt.
+
+Underfull \hbox (badness 10000) in paragraph at lines 327--327
+[]|\T1/ptm/b/n/8 Corr.
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 327--327
+[]|\T1/ptm/b/n/8 ¾Qué
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 327--327
+[]|\T1/ptm/b/n/8 Docente
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 327--328
+[]|\T1/ptm/b/n/8 Marco
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 329--329
+[]|\T1/ptm/m/n/8 No
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 329--329
+[]|\T1/ptm/m/n/8 No
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 330--330
+[]|\T1/ptm/m/n/8 No
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 331--331
+[]|\T1/ptm/m/n/8 No
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 332--332
+[]|\T1/ptm/m/n/8 No
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 332--333
+[]|\T1/ptm/m/n/8 No
+ []
+
+[7 <./images/Mapa Empatia Juan Camilo.png> <./images/Mapa Empatia Estudiantes.p
+ng>]
+<images/MockUp inicial.png, id=35, 1068.24094pt x 813.0375pt>
+File: images/MockUp inicial.png Graphic file (type png)
+<use images/MockUp inicial.png>
+Package pdftex.def Info: images/MockUp inicial.png  used on input line 346.
+(pdftex.def)             Requested size: 245.71811pt x 187.0071pt.
+
+Underfull \hbox (badness 2818) in paragraph at lines 375--375
+[]|\T1/ptm/m/n/8 Permitir al do-cente re-visar la retroal-i-
+ []
+
+
+Underfull \hbox (badness 4673) in paragraph at lines 376--376
+[]|\T1/ptm/m/n/8 Permitir al do-cente ed-i-tar la retroal-i-
+ []
+
+
+Underfull \hbox (badness 1688) in paragraph at lines 377--377
+[]|\T1/ptm/m/n/8 Permitir al do-cente apro-bar la retroal-i-
+ []
+
+
+Underfull \hbox (badness 1655) in paragraph at lines 412--412
+\T1/ptm/m/n/8 val-i-dación do-cente pre-via, salvo en las
+ []
+
+
+Underfull \hbox (badness 6001) in paragraph at lines 422--422
+[]|\T1/ptm/m/n/8 Preservar el vín-culo docente-estudiante
+ []
+
+[8 <./images/MockUp inicial.png>]
+<images/Diagrama de Actividad EduTrace.png, id=40, 2055.17813pt x 800.23969pt>
+File: images/Diagrama de Actividad EduTrace.png Graphic file (type png)
+<use images/Diagrama de Actividad EduTrace.png>
+Package pdftex.def Info: images/Diagrama de Actividad EduTrace.png  used on inp
+ut line 438.
+(pdftex.def)             Requested size: 245.71811pt x 95.6705pt.
+<images/Modelo de Negocio EduTrace.png, id=41, 510.40688pt x 419.31656pt>
+File: images/Modelo de Negocio EduTrace.png Graphic file (type png)
+<use images/Modelo de Negocio EduTrace.png>
+Package pdftex.def Info: images/Modelo de Negocio EduTrace.png  used on input l
+ine 453.
+(pdftex.def)             Requested size: 245.71811pt x 201.8711pt.
+ [9 <./images/Diagrama de Actividad EduTrace.png> <./images/Modelo de Negocio E
+duTrace.png>]
+<images/Value Proposition Canvas Estudiante.png, id=46, 2716.1475pt x 1541.76pt
+>
+File: images/Value Proposition Canvas Estudiante.png Graphic file (type png)
+<use images/Value Proposition Canvas Estudiante.png>
+Package pdftex.def Info: images/Value Proposition Canvas Estudiante.png  used o
+n input line 465.
+(pdftex.def)             Requested size: 245.71811pt x 139.45816pt.
+<images/Value Proposition Canvas Profesor.png, id=47, 2850.65pt x 1509.64pt>
+File: images/Value Proposition Canvas Profesor.png Graphic file (type png)
+<use images/Value Proposition Canvas Profesor.png>
+Package pdftex.def Info: images/Value Proposition Canvas Profesor.png  used on 
+input line 472.
+(pdftex.def)             Requested size: 245.71811pt x 130.12596pt.
+
+Underfull \hbox (badness 2990) in paragraph at lines 479--480
+[]\T1/ptm/m/n/10 Desde la per-spec-tiva del do-cente, la prop-uesta de
+ []
+
+[10 <./images/Value Proposition Canvas Estudiante.png> <./images/Value Proposit
+ion Canvas Profesor.png>]
+Underfull \hbox (badness 1472) in paragraph at lines 512--515
+\T1/ptm/m/n/10 lu-gar, se adap-taron los tex-tos de la retroal-i-mentación,
+ []
+
+LaTeX Font Info:    Trying to load font information for T1+pcr on input line 51
+9.
+(/usr/share/texmf-dist/tex/latex/psnfss/t1pcr.fd
+File: t1pcr.fd 2001/06/04 font definitions for T1/pcr.
+) [11]
+<images/Actividad_Componentes.png, id=55, 1541.76pt x 1027.84pt>
+File: images/Actividad_Componentes.png Graphic file (type png)
+<use images/Actividad_Componentes.png>
+Package pdftex.def Info: images/Actividad_Componentes.png  used on input line 5
+33.
+(pdftex.def)             Requested size: 505.89pt x 337.25917pt.
+<images/MuestraEdu.png, id=56, 1720.4275pt x 860.21375pt>
+File: images/MuestraEdu.png Graphic file (type png)
+<use images/MuestraEdu.png>
+Package pdftex.def Info: images/MuestraEdu.png  used on input line 550.
+(pdftex.def)             Requested size: 245.71811pt x 122.85736pt.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <9> on input line 567.
+
+Underfull \hbox (badness 2495) in paragraph at lines 576--576
+\T1/ptm/m/n/9 chos es-tu-di-antes sin perder el con-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 580--580
+[]|\T1/ptm/m/n/9 Apoyar al pro-fe-sor en el
+ []
+
+
+Overfull \hbox (6.8709pt too wide) in paragraph at lines 567--584
+ [][] 
+ []
+
+[12]
+<images/arquitectura_edutrace.png, id=60, 609.9588pt x 299.4387pt>
+File: images/arquitectura_edutrace.png Graphic file (type png)
+<use images/arquitectura_edutrace.png>
+Package pdftex.def Info: images/arquitectura_edutrace.png  used on input line 5
+99.
+(pdftex.def)             Requested size: 505.89pt x 248.35585pt.
+
+Underfull \hbox (badness 10000) in paragraph at lines 620--620
+[]|\T1/ptm/m/n/9 IA lo-cal con Ol-lama
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 623--623
+[]|\T1/ptm/m/n/9 Ejecución ais-lada con
+ []
+
+
+Overfull \hbox (8.69771pt too wide) in paragraph at lines 610--636
+ [][] 
+ []
+
+[13 <./images/Actividad_Componentes.png (PNG copy)>]
+Underfull \hbox (badness 4229) in paragraph at lines 642--643
+\T1/ptm/m/n/10 se apli-can en-volviendo cada ruta con fun-ciones
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 642--643
+\T1/pcr/m/n/10 RequireRole\T1/ptm/m/n/10 , \T1/pcr/m/n/10 RequireLearner\T1/ptm
+/m/n/10 ); lo mismo
+ []
+
+
+Underfull \vbox (badness 1406) has occurred while \output is active []
+
+ [14 <./images/MuestraEdu.png>]
+Overfull \hbox (5.0445pt too wide) in paragraph at lines 673--704
+ [][] 
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 715--715
+[]|\T1/ptm/m/n/8 Implementado,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 717--717
+[]|\T1/ptm/m/n/8 Cumple en el
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 718--718
+[]|\T1/ptm/m/n/8 Cumple en el
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 720--720
+[]|\T1/ptm/m/n/8 Validación do-cente de la
+ []
+
+
+Underfull \hbox (badness 1472) in paragraph at lines 720--720
+[]|\T1/ptm/m/n/8 Cumple en modo
+ []
+
+
+Overfull \hbox (5.0445pt too wide) in paragraph at lines 711--732
+ [][] 
+ []
+
+<images/fig_validacion_comprension.png, id=69, 312.2064pt x 327.02174pt>
+File: images/fig_validacion_comprension.png Graphic file (type png)
+<use images/fig_validacion_comprension.png>
+Package pdftex.def Info: images/fig_validacion_comprension.png  used on input l
+ine 744.
+(pdftex.def)             Requested size: 176.91733pt x 185.31152pt.
+<images/fig_validacion_siguiente_paso.png, id=70, 528.2937pt x 304.2567pt>
+File: images/fig_validacion_siguiente_paso.png Graphic file (type png)
+<use images/fig_validacion_siguiente_paso.png>
+Package pdftex.def Info: images/fig_validacion_siguiente_paso.png  used on inpu
+t line 755.
+(pdftex.def)             Requested size: 226.0602pt x 130.19179pt.
+[15 <./images/arquitectura_edutrace.png (PNG copy)>]
+<images/fig_validacion_utilidad.png, id=74, 523.2348pt x 304.2567pt>
+File: images/fig_validacion_utilidad.png Graphic file (type png)
+<use images/fig_validacion_utilidad.png>
+Package pdftex.def Info: images/fig_validacion_utilidad.png  used on input line
+ 762.
+(pdftex.def)             Requested size: 226.0602pt x 131.45457pt.
+
+Underfull \vbox (badness 10000) has occurred while \output is active []
+
+ [16]
+
+LaTeX Warning: Text page 17 contains only floats.
+
+[17 <./images/fig_validacion_comprension.png> <./images/fig_validacion_siguient
+e_paso.png> <./images/fig_validacion_utilidad.png>]
+Overfull \hbox (4.02588pt too wide) in paragraph at lines 789--821
+ [][] 
+ []
+
+<images/roadmap_edutrace.png, id=84, 2198.2125pt x 1220.56pt>
+File: images/roadmap_edutrace.png Graphic file (type png)
+<use images/roadmap_edutrace.png>
+Package pdftex.def Info: images/roadmap_edutrace.png  used on input line 848.
+(pdftex.def)             Requested size: 505.89pt x 280.89052pt.
+[18]
+<images/triangulo_edutrace.png, id=88, 2460.19125pt x 1218.5525pt>
+File: images/triangulo_edutrace.png Graphic file (type png)
+<use images/triangulo_edutrace.png>
+Package pdftex.def Info: images/triangulo_edutrace.png  used on input line 876.
+
+(pdftex.def)             Requested size: 505.89pt x 250.56721pt.
+
+Underfull \vbox (badness 10000) has occurred while \output is active []
+
+ [19]
+Underfull \vbox (badness 10000) has occurred while \output is active []
+
+
+Underfull \vbox (badness 10000) has occurred while \output is active []
+
+ [20 <./images/roadmap_edutrace.png (PNG copy)> <./images/triangulo_edutrace.pn
+g (PNG copy)>] [21]
+Overfull \hbox (17.07713pt too wide) in paragraph at lines 989--1011
+ [][] 
+ []
+
+[22] [23]
+Underfull \hbox (badness 10000) in paragraph at lines 1155--1156
+[]\T1/ptm/m/n/8 D. Calderón Gómez, ^^PJóvenes y de-sigual-dad dig-i-tal: Las
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1155--1156
+\T1/ptm/m/n/8 brechas de ac-ceso, com-pe-ten-cias y uso,^^Q Cen-tro Reina
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1155--1156
+\T1/ptm/m/n/8 Sofía de Fad Ju-ven-tud, 2020. [En línea]. Disponible:
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1155--1156
+\T1/ptm/m/n/8 https://www.centroreinasofia.org/blog/analisis-y-debate/jovenes-y
+-
+ []
+
+
+Underfull \hbox (badness 1577) in paragraph at lines 1161--1162
+[]\T1/ptm/m/n/8 A. Milne, ^^PChat-GPT in the class-room: Ex-plor-ing its po-ten
+-tial
+ []
+
+
+Underfull \hbox (badness 1515) in paragraph at lines 1161--1162
+\T1/ptm/m/n/8 and lim-i-ta-tions in a Func-tional Pro-gram-ming course,^^Q prep
+rint,
+ []
+
+[24]
+Underfull \hbox (badness 10000) in paragraph at lines 1175--1176
+[]\T1/ptm/m/n/8 D. K. Ro-dríguez T., ^^PAd-min-is-tración, medic-ina y dere-cho
+
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1175--1176
+\T1/ptm/m/n/8 con-cen-tran la mayor de-manda de car-reras en Colom-bia,^^Q
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1175--1176
+\T1/ptm/m/it/8 Portafo-lio\T1/ptm/m/n/8 , 18 de sep. de 2025. [En línea]. Dispo
+nible:
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1175--1176
+\T1/ptm/m/n/8 https://www.portafolio.co/economia/regiones/las-carreras-de-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1175--1176
+\T1/ptm/m/n/8 pregrado-mas-demandadas-en-colombia-entre-2019-y-2024-
+ []
+
+
+Underfull \hbox (badness 2277) in paragraph at lines 1185--1186
+[]\T1/ptm/m/n/8 Ministerio de Cien-cia, Tec-nología e In-no-vación, ^^PCon-vo-c
+a-to-ria
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1185--1186
+\T1/ptm/m/n/8 https://minciencias.gov.co/sala_de_prensa/minciencias-abre-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1187--1188
+[]\T1/ptm/m/n/8 Forbes Colom-bia, ``La economía plateada en Colom-bia,''
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1187--1188
+\T1/ptm/m/n/8 14 de sep-tiem-bre de 2026. [En línea]. Disponible:
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1187--1188
+\T1/ptm/m/n/8 https://forbes.co/2026/09/14/economia-y-finanzas/la-economia-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1189--1190
+[]\T1/ptm/m/n/8 Platzi, ``Pre-cios,'' 2026. [En línea]. Disponible:
+ []
+
+
+Underfull \hbox (badness 2277) in paragraph at lines 1191--1192
+[]\T1/ptm/m/n/8 Duolingo, Inc., ``Q3 2025 Share-holder Let-ter,'' U.S. Se-cu-ri
+-ties
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1191--1192
+\T1/ptm/m/n/8 and Ex-change Com-mis-sion, 2025. [En línea]. Disponible:
+ []
+
+
+Overfull \hbox (68.48015pt too wide) in paragraph at lines 1191--1192
+\T1/ptm/m/n/8 https://www.sec.gov/Archives/edgar/data/1562088/00016282802504951
+4/q3fy25duolingo9-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1195--1196
+[]\T1/ptm/m/n/8 Banco de la República, ``Re-unión de la Junta Di-rec-tiva,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1195--1196
+\T1/ptm/m/n/8 noviem-bre de 2026,'' 2026. [En línea]. Disponible:
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 1195--1196
+\T1/ptm/m/n/8 https://www.banrep.gov.co/es/noticias/calendario-actividades-junt
+a-
+ []
+
+
+** Conference Paper **
+Before submitting the final camera ready copy, remember to:
+
+ 1. Manually equalize the lengths of two columns on the last page
+ of your paper;
+
+ 2. Ensure that any PostScript and/or PDF output post-processing
+ uses only Type 1 fonts and that every step in the generation
+ process uses the US letter (8.5in X 11in) paper size.
+
+[25
+
+] (./Edutrace.aux)
+ ***********
+LaTeX2e <2025-11-01>
+L3 programming layer <2026-01-19>
+ ***********
+ ) 
+Here is how much of TeX's memory you used:
+ 2523 strings out of 469453
+ 42594 string characters out of 5469036
+ 482575 words of memory out of 5000000
+ 31182 multiletter control sequences out of 15000+600000
+ 745108 words of font info for 152 fonts, out of 8000000 for 9000
+ 40 hyphenation exceptions out of 8191
+ 57i,14n,65p,1938b,401s stack positions out of 10000i,1000n,20000p,200000b,200000s
+</usr/share/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy7.pfb></usr/share/t
+exmf-dist/fonts/type1/urw/courier/ucrr8a.pfb></usr/share/texmf-dist/fonts/type1
+/urw/times/utmb8a.pfb></usr/share/texmf-dist/fonts/type1/urw/times/utmbi8a.pfb>
+</usr/share/texmf-dist/fonts/type1/urw/times/utmr8a.pfb></usr/share/texmf-dist/
+fonts/type1/urw/times/utmri8a.pfb>
+Output written on Edutrace.pdf (25 pages, 8960019 bytes).
+PDF statistics:
+ 140 PDF objects out of 1000 (max. 8388607)
+ 77 compressed objects within 1 object stream
+ 0 named destinations out of 1000 (max. 500000)
+ 81 words of extra memory for PDF output out of 10000 (max. 10000000)
+
