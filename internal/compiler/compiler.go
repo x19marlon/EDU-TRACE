@@ -11,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
 	"github.com/marlon/edu-trace/internal/config"
 	"github.com/marlon/edu-trace/internal/cpperrors"
 	"github.com/marlon/edu-trace/internal/model"
