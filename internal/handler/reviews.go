@@ -15,41 +15,46 @@ import (
 	"unicode/utf8"
 )
 
-const maxReviewFeedbackLen = 20000
+const maxReviewFeedbackLen = 20000 // caracteres maximos de la retroalimentacion del profesor
 
+// maneja el panel de revision del profesor
 type ReviewsHandler struct {
-	store *auth.Store
+	store *auth.Store // base de datos
 	ollama *ai.OllamaClient // nil si Ollama no está disponible
 }
 
+// crea el manejador
 func NewReviewsHandler(store *auth.Store, ollama *ai.OllamaClient) *ReviewsHandler {
 	return &ReviewsHandler{store: store, ollama: ollama}
 }
 
+// revision con datos extra para el panel
 type reviewResponse struct {
-	*auth.Review
-	GradeFrom string `json:"grade_source"`
-	AIJob *auth.JobState `json:"ai_job,omitempty"`
-	AIAvailable bool `json:"ai_available"`
+	*auth.Review // la revision
+	GradeFrom string `json:"grade_source"` // de donde viene la nota
+	AIJob *auth.JobState `json:"ai_job,omitempty"` // estado en la cola de la IA
+	AIAvailable bool `json:"ai_available"` // hay IA configurada
 }
 
+// valida una nota y la redondea a un decimal, nil es valido y significa sin nota
 func validGrade(g *float64) (*float64, bool) {
-	if g == nil {
+	if g == nil { // sin nota
 		return nil, true
 	}
-	if math.IsNaN(*g) || math.IsInf(*g, 0) {
+	if math.IsNaN(*g) || math.IsInf(*g, 0) { // numeros invalidos
 		return nil, false
 	}
-	v := math.Round(*g*10) / 10
-	if v < 0 || v > ai.GradeMax {
+	v := math.Round(*g*10) / 10 // un decimal
+	if v < 0 || v > ai.GradeMax { // fuera de 0 a 5
 		return nil, false
 	}
 	return &v, true
 }
 
+// GET de la revision de una entrega
 func (h *ReviewsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	teacher := auth.UserFrom(r.Context())
-	rev, err := h.store.ReviewForTeacher(teacher.ID, r.PathValue("id"))
+	rev, err := h.store.ReviewForTeacher(teacher.ID, r.PathValue("id")) // revision guardada o vacia
 	if err != nil {
 		writeStoreErr(w, err, "cargar la revision")
 		return
@@ -57,40 +62,45 @@ func (h *ReviewsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, teacher.ID, rev)
 }
 
+// POST para pedir a la IA una propuesta ahora
 func (h *ReviewsHandler) Draft(w http.ResponseWriter, r *http.Request) {
-	if h.ollama == nil {
+	if h.ollama == nil { // no hay IA
 		writeJSON(w, http.StatusServiceUnavailable, model.ErrorResponse{Error: "Ollama no está configurado. La propuesta con IA no está disponible."})
 		return
 	}
 	teacher := auth.UserFrom(r.Context())
-	id := r.PathValue("id")
-	start := time.Now()
-	rev, err := h.generate(r.Context(), teacher.ID, id, false)
+	id := r.PathValue("id") // entrega
+	start := time.Now() // inicio del cronometro
+	rev, err := h.generate(r.Context(), teacher.ID, id, false) // genera y guarda la propuesta
 	h.store.RecordAIRequest(auth.AIRequest{Kind: auth.AIKindDraft, GroupID: h.store.SubmissionGroup(id), Role: teacher.Role,
 		TotalMs: time.Since(start).Milliseconds(), OK: err == nil, Error: errText(err)})
-	var aiErr *aiError
+	var aiErr *aiError // para saber si el error vino de la IA
 	switch {
-	case errors.As(err, &aiErr):
+	case errors.As(err, &aiErr): // fallo la IA, 502
 		slog.Error("review draft failed", "submission_id", id, "error", err)
 		writeJSON(w, http.StatusBadGateway, model.ErrorResponse{Error: aiErr.Error()})
 		return
-	case errors.Is(err, errNotOfficial):
+	case errors.Is(err, errNotOfficial): // era un intento
 		writeJSON(w, http.StatusNotFound, model.ErrorResponse{Error: err.Error()})
 		return
-	case err != nil:
+	case err != nil: // error de la base
 		writeStoreErr(w, err, "generar la propuesta")
 		return
 	}
 	h.respond(w, teacher.ID, rev)
 }
 
+// envoltura para distinguir errores de la IA de los de la base
 type aiError struct{ err error }
 
+// mensaje del error original
 func (e *aiError) Error() string { return e.err.Error() }
+// permite usar errors.Is con el error original
 func (e *aiError) Unwrap() error { return e.err }
 
-var errNotOfficial = errors.New("solo se revisan las entregas oficiales")
+var errNotOfficial = errors.New("solo se revisan las entregas oficiales") // los intentos no se revisan
 
+// texto corto del error para las metricas, vacio si no hubo
 func errText(err error) string {
 	if err == nil {
 		return ""
@@ -98,19 +108,20 @@ func errText(err error) string {
 	return auth.JobError(err)
 }
 
+// arma los datos de la entrega, pide la propuesta a la IA y la guarda, auto indica que viene de la cola
 func (h *ReviewsHandler) generate(ctx context.Context, teacherID, id string, auto bool) (*auth.Review, error) {
-	sub, err := h.store.SubmissionForTeacher(teacherID, id)
+	sub, err := h.store.SubmissionForTeacher(teacherID, id) // entrega completa
 	if err != nil {
 		return nil, err
 	}
-	if sub.IsAttempt() {
+	if sub.IsAttempt() { // no se revisan intentos
 		return nil, errNotOfficial
 	}
-	current, err := h.store.ReviewForTeacher(teacherID, id)
+	current, err := h.store.ReviewForTeacher(teacherID, id) // revision actual con los RAE
 	if err != nil {
 		return nil, err
 	}
-	in := ai.ReviewInput{
+	in := ai.ReviewInput{ // datos para la IA, sin nombre ni email del estudiante
 		Code: sub.Code,
 		Stdin: sub.Stdin,
 		Success: sub.Success,
@@ -119,32 +130,32 @@ func (h *ReviewsHandler) generate(ctx context.Context, teacherID, id string, aut
 		RunError: sub.RunError,
 		ExitCode: sub.ExitCode,
 		Tests: sub.Tests,
-		Course: h.store.GroupCourseName(sub.GroupID),
+		Course: h.store.GroupCourseName(sub.GroupID), // materia para elegir documentos
 	}
-	for _, r := range current.RAEs {
+	for _, r := range current.RAEs { // RAE de la materia
 		in.RAEs = append(in.RAEs, ai.RAEInput{Code: r.Code, Description: r.Description})
 	}
-	if sub.AssignmentID != "" {
+	if sub.AssignmentID != "" { // enunciado y criterios del taller
 		if statement, rubric, err := h.store.AssignmentForGrading(teacherID, sub.AssignmentID); err == nil {
 			in.Statement, in.Rubric = statement, rubric
 		}
 	}
 
-	sug, err := h.ollama.SuggestReview(ctx, in)
+	sug, err := h.ollama.SuggestReview(ctx, in) // pide la propuesta
 	if err != nil {
 		return nil, &aiError{err}
 	}
 
-	grade, ok := validGrade(&sug.Grade)
-	if !ok {
+	grade, ok := validGrade(&sug.Grade) // valida la nota propuesta
+	if !ok { // nota invalida se descarta
 		grade = nil
 	}
-	levels := map[string]string{}
+	levels := map[string]string{} // niveles por id de RAE
 	for i, r := range current.RAEs {
-		levels[r.RAEID] = sug.Levels[fmt.Sprintf("rae_%d", i+1)]
+		levels[r.RAEID] = sug.Levels[fmt.Sprintf("rae_%d", i+1)] // la IA usa rae_1, rae_2, se traduce al id real
 	}
-	save := h.store.SaveAIDraft
-	if auto {
+	save := h.store.SaveAIDraft // guardado pedido por el profesor
+	if auto { // guardado de la cola automatica
 		save = h.store.SaveAutoAIDraft
 	}
 	rev, err := save(teacherID, id, auth.AIDraft{Feedback: sug.Feedback, Grade: grade, Reason: sug.Reason, Confidence: sug.Confidence,
@@ -156,25 +167,27 @@ func (h *ReviewsHandler) generate(ctx context.Context, teacherID, id string, aut
 	return rev, nil
 }
 
+// responde la revision con su estado en la cola
 func (h *ReviewsHandler) respond(w http.ResponseWriter, teacherID string, rev *auth.Review) {
-	job, err := h.store.JobFor(teacherID, rev.SubmissionID)
+	job, err := h.store.JobFor(teacherID, rev.SubmissionID) // estado en la cola
 	if err != nil {
 		slog.Error("estado de la cola de IA", "submission_id", rev.SubmissionID, "error", err)
 	}
 	writeJSON(w, http.StatusOK, reviewResponse{Review: rev, GradeFrom: rev.GradeSource(), AIJob: job, AIAvailable: h.ollama != nil})
 }
 
+// POST para descartar la propuesta de la IA
 func (h *ReviewsHandler) Discard(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ElapsedMs int64 `json:"elapsed_ms"`
+		ElapsedMs int64 `json:"elapsed_ms"` // tiempo que llevaba revisando
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	teacher := auth.UserFrom(r.Context())
 	id := r.PathValue("id")
-	rev, err := h.store.DiscardAIDraft(teacher.ID, id)
-	if errors.Is(err, auth.ErrAlreadyReturned) || errors.Is(err, auth.ErrNoAIDraft) {
+	rev, err := h.store.DiscardAIDraft(teacher.ID, id) // descarta
+	if errors.Is(err, auth.ErrAlreadyReturned) || errors.Is(err, auth.ErrNoAIDraft) { // ya devuelta o sin propuesta
 		writeJSON(w, http.StatusConflict, model.ErrorResponse{Error: err.Error()})
 		return
 	}
@@ -182,22 +195,24 @@ func (h *ReviewsHandler) Discard(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err, "descartar la propuesta")
 		return
 	}
-	h.addTime(teacher.ID, rev, req.ElapsedMs)
+	h.addTime(teacher.ID, rev, req.ElapsedMs) // suma el tiempo
 	slog.Info("review draft discarded", "submission_id", id)
 	h.respond(w, teacher.ID, rev)
 }
 
+// suma tiempo de revision sin fallar la peticion si no se puede
 func (h *ReviewsHandler) addTime(teacherID string, rev *auth.Review, ms int64) {
-	added, err := h.store.AddReviewTime(teacherID, rev.SubmissionID, ms)
+	added, err := h.store.AddReviewTime(teacherID, rev.SubmissionID, ms) // guarda el tiempo
 	if err != nil {
 		slog.Error("tiempo de revisión", "submission_id", rev.SubmissionID, "error", err)
 	}
-	rev.ReviewMs += added
+	rev.ReviewMs += added // actualiza la copia en memoria
 }
 
+// POST para sumar tiempo de revision cuando el profesor sale del panel
 func (h *ReviewsHandler) AddTime(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ElapsedMs int64 `json:"elapsed_ms"`
+		ElapsedMs int64 `json:"elapsed_ms"` // tiempo en milisegundos
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -206,9 +221,10 @@ func (h *ReviewsHandler) AddTime(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err, "guardar el tiempo de revisión")
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent) // 204 sin cuerpo
 }
 
+// GET de la bitacora de una entrega
 func (h *ReviewsHandler) Audit(w http.ResponseWriter, r *http.Request) {
 	list, err := h.store.SubmissionAudit(auth.UserFrom(r.Context()).ID, r.PathValue("id"))
 	if err != nil {
@@ -218,48 +234,49 @@ func (h *ReviewsHandler) Audit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+// PUT para guardar la revision del profesor y opcionalmente devolverla
 func (h *ReviewsHandler) Save(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Feedback string `json:"feedback"`
-		Grade *float64 `json:"grade"`
-		Return bool `json:"return"`
-		RAELevels map[string]string `json:"rae_levels"`
-		Scores map[string]float64 `json:"criteria_scores"`
-		ElapsedMs int64 `json:"elapsed_ms"`
+		Feedback string `json:"feedback"` // retroalimentacion
+		Grade *float64 `json:"grade"` // nota
+		Return bool `json:"return"` // devolver al estudiante
+		RAELevels map[string]string `json:"rae_levels"` // niveles por RAE
+		Scores map[string]float64 `json:"criteria_scores"` // puntajes por criterio
+		ElapsedMs int64 `json:"elapsed_ms"` // tiempo de revision
 	}
-	if !decodeJSONLimit(w, r, &req, 256*1024) {
+	if !decodeJSONLimit(w, r, &req, 256*1024) { // hasta 256 KB
 		return
 	}
 
-	feedback := strings.TrimSpace(req.Feedback)
-	if utf8.RuneCountInString(feedback) > maxReviewFeedbackLen {
+	feedback := strings.TrimSpace(req.Feedback) // quita espacios
+	if utf8.RuneCountInString(feedback) > maxReviewFeedbackLen { // muy larga
 		writeJSON(w, http.StatusBadRequest, model.ErrorResponse{Error: "la retroalimentación supera los 20.000 caracteres"})
 		return
 	}
-	if req.Return && feedback == "" {
+	if req.Return && feedback == "" { // no se devuelve sin texto
 		writeJSON(w, http.StatusBadRequest, model.ErrorResponse{Error: "escribe la retroalimentación antes de devolverla"})
 		return
 	}
-	grade, ok := validGrade(req.Grade)
+	grade, ok := validGrade(req.Grade) // valida la nota
 	if !ok {
 		writeJSON(w, http.StatusBadRequest, model.ErrorResponse{Error: "la nota debe estar entre 0.0 y 5.0"})
 		return
 	}
 
-	if len(req.RAELevels) > 50 {
+	if len(req.RAELevels) > 50 { // evita listas enormes
 		writeJSON(w, http.StatusBadRequest, model.ErrorResponse{Error: "demasiados RAE"})
 		return
 	}
 	for _, l := range req.RAELevels {
-		if !auth.ValidLevel(l) {
+		if !auth.ValidLevel(l) { // nivel desconocido
 			writeJSON(w, http.StatusBadRequest, model.ErrorResponse{Error: "el nivel de cada RAE debe ser bajo, medio o alto"})
 			return
 		}
 	}
 
 	teacher := auth.UserFrom(r.Context())
-	rev, err := h.store.SaveTeacherReview(teacher.ID, r.PathValue("id"), feedback, grade, req.Return, req.RAELevels, req.Scores)
-	if errors.Is(err, auth.ErrInvalidScore) {
+	rev, err := h.store.SaveTeacherReview(teacher.ID, r.PathValue("id"), feedback, grade, req.Return, req.RAELevels, req.Scores) // guarda, registra y avisa si se devolvio
+	if errors.Is(err, auth.ErrInvalidScore) { // puntaje fuera de rango
 		writeJSON(w, http.StatusBadRequest, model.ErrorResponse{Error: err.Error()})
 		return
 	}
@@ -267,7 +284,7 @@ func (h *ReviewsHandler) Save(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err, "guardar la revisión")
 		return
 	}
-	h.addTime(teacher.ID, rev, req.ElapsedMs)
+	h.addTime(teacher.ID, rev, req.ElapsedMs) // suma el tiempo
 	slog.Info("review saved", "submission_id", rev.SubmissionID, "returned", req.Return, "grade_source", rev.GradeSource())
 	h.respond(w, teacher.ID, rev)
 }

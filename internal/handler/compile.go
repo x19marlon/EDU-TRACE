@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"github.com/marlon/edu-trace/internal/auth"
-	"github.com/marlon/edu-trace/internal/compiler"
 	"github.com/marlon/edu-trace/internal/cpperrors"
 	"github.com/marlon/edu-trace/internal/model"
 	"github.com/marlon/edu-trace/internal/practice"
@@ -19,12 +18,12 @@ const (
 
 // CompileHandler handles POST /api/compile requests.
 type CompileHandler struct {
-	compiler *compiler.Compiler // instancia del compilador
+	compiler Runner // instancia del compilador
 	store *auth.Store // capa de almacenamiento 
 }
 
 // NewCompileHandler inicializa una instancia de manejador de compilador 
-func NewCompileHandler(c *compiler.Compiler, store *auth.Store) *CompileHandler {
+func NewCompileHandler(c Runner, store *auth.Store) *CompileHandler {
 	return &CompileHandler{compiler: c, store: store} // inyeccion de dependencias donde el controlador HTTP recibe desde afuera el compilador y conexion a DB
 }
 

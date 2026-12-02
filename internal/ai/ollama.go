@@ -16,45 +16,50 @@ import (
 )
 
 
+// cliente que habla con el servidor de Ollama
 type OllamaClient struct {
-	cfg *config.Config
-	client *http.Client
-	syllabus *Syllabus
-	think bool 
-	prompt string
+	cfg *config.Config // configuracion del modelo y del servidor
+	client *http.Client // cliente HTTP con timeout
+	syllabus *Syllabus // documentos del curso cargados
+	think bool // el modelo razona antes de responder
+	prompt string // version de los prompts
 }
 
 
+// cuerpo de la peticion a /api/chat de Ollama
 type chatRequest struct {
-	Model string `json:"model"`
-	Messages []chatMessage `json:"messages"`
-	Stream bool `json:"stream"`
+	Model string `json:"model"` // modelo que responde
+	Messages []chatMessage `json:"messages"` // conversacion
+	Stream bool `json:"stream"` // respuesta por partes o completa
 	Think bool `json:"think"` // siempre explícito: false es válido en cualquier modelo
-	KeepAlive string `json:"keep_alive,omitempty"`
-	Format json.RawMessage `json:"format,omitempty"`
-	Options chatOptions `json:"options,omitempty"`
+	KeepAlive string `json:"keep_alive,omitempty"` // cuanto tiempo se queda el modelo cargado
+	Format json.RawMessage `json:"format,omitempty"` // esquema JSON que debe seguir la respuesta
+	Options chatOptions `json:"options,omitempty"` // opciones del modelo
 }
 
+// un mensaje de la conversacion
 type chatMessage struct {
-	Role string `json:"role"`
-	Content string `json:"content"`
-	Thinking string `json:"thinking,omitempty"`
+	Role string `json:"role"` // system, user o assistant
+	Content string `json:"content"` // texto del mensaje
+	Thinking string `json:"thinking,omitempty"` // razonamiento del modelo, no se muestra
 }
 
+// opciones de generacion del modelo
 type chatOptions struct {
-	NumCtx int `json:"num_ctx,omitempty"`
-	Temperature float64 `json:"temperature"`
-	NumPredict int `json:"num_predict,omitempty"`
+	NumCtx int `json:"num_ctx,omitempty"` // tamaño del contexto en tokens
+	Temperature float64 `json:"temperature"` // que tan creativa es la respuesta
+	NumPredict int `json:"num_predict,omitempty"` // tokens maximos de salida
 }
 
+// respuesta completa de Ollama cuando no hay streaming
 type chatResponse struct {
-	Message chatMessage `json:"message"`
-	DoneReason string `json:"done_reason"`
+	Message chatMessage `json:"message"` // mensaje del modelo
+	DoneReason string `json:"done_reason"` // por que termino, length si se corto
 }
 
 // NewOllamaClient creates a client and loads syllabus documents.
 func NewOllamaClient(cfg *config.Config) (*OllamaClient, error) {
-	syllabus, err := LoadSyllabus(findSyllabusDir())
+	syllabus, err := LoadSyllabus(findSyllabusDir()) // carga los documentos del curso
 	if err != nil {
 		return nil, fmt.Errorf("loading syllabus: %w", err)
 	}
@@ -68,12 +73,12 @@ func NewOllamaClient(cfg *config.Config) (*OllamaClient, error) {
 	o := &OllamaClient{
 		cfg: cfg,
 		client: &http.Client{
-			Timeout: time.Duration(cfg.OllamaTimeout) * time.Second,
+			Timeout: time.Duration(cfg.OllamaTimeout) * time.Second, // tiempo maximo por respuesta
 		},
 		syllabus: syllabus,
-		prompt: promptVersion(syllabus.Version()),
+		prompt: promptVersion(syllabus.Version()), // version de prompts y documentos
 	}
-	o.think = o.resolveThink()
+	o.think = o.resolveThink() // decide si se usa razonamiento segun el modelo
 	return o, nil
 }
 
@@ -82,25 +87,25 @@ func (o *OllamaClient) Thinking() bool { return o.think }
 
 // capabilities consulta a Ollama qué sabe hacer el modelo (p. ej. "thinking").
 func (o *OllamaClient) capabilities() ([]string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // 10 segundos para responder
 	defer cancel()
-	body, _ := json.Marshal(map[string]string{"model": o.cfg.OllamaModel})
+	body, _ := json.Marshal(map[string]string{"model": o.cfg.OllamaModel}) // pide la informacion de este modelo
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.cfg.OllamaBaseURL+"/api/show", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	resp, err := o.client.Do(req)
+	resp, err := o.client.Do(req) // hace la peticion
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK { // el modelo no existe o Ollama fallo
 		return nil, fmt.Errorf("Ollama respondió %d (¿está descargado el modelo %q?)", resp.StatusCode, o.cfg.OllamaModel)
 	}
 	var info struct {
-		Capabilities []string `json:"capabilities"`
+		Capabilities []string `json:"capabilities"` // lista de capacidades del modelo
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil { // lee la respuesta
 		return nil, err
 	}
 	return info.Capabilities, nil
@@ -109,26 +114,26 @@ func (o *OllamaClient) capabilities() ([]string, error) {
 // resolveThink decide si usar razonamiento. Algunos modelos (p. ej. qwen3:4b) razonan
 // SIEMPRE: sin think=true, su razonamiento sale en la respuesta y lo vería el estudiante.
 func (o *OllamaClient) resolveThink() bool {
-	caps, err := o.capabilities()
+	caps, err := o.capabilities() // capacidades del modelo
 	canThink := false
 	for _, c := range caps {
-		if c == "thinking" {
+		if c == "thinking" { // el modelo sabe razonar
 			canThink = true
 		}
 	}
-	mode := o.cfg.OllamaThink
+	mode := o.cfg.OllamaThink // auto, true o false
 	switch {
-	case err != nil:
+	case err != nil: // no se pudo consultar, se respeta la configuracion
 		slog.Warn("no se pudieron consultar las capacidades del modelo", "model", o.cfg.OllamaModel, "error", err)
 		return mode == "true"
-	case mode == "true" && !canThink:
+	case mode == "true" && !canThink: // se pidio razonar pero el modelo no puede
 		slog.Warn("OLLAMA_THINK=true, pero el modelo no razona: se desactiva", "model", o.cfg.OllamaModel)
 		return false
-	case mode == "false" && canThink:
+	case mode == "false" && canThink: // se pidio no razonar con un modelo que razona
 		slog.Warn("OLLAMA_THINK=false con un modelo que razona: su razonamiento puede aparecer en las respuestas; usa OLLAMA_THINK=auto",
 			"model", o.cfg.OllamaModel)
 		return false
-	case mode == "true" || mode == "false":
+	case mode == "true" || mode == "false": // configuracion explicita
 		return mode == "true"
 	default: // auto
 		slog.Info("razonamiento del modelo", "model", o.cfg.OllamaModel, "think", canThink)
@@ -138,8 +143,8 @@ func (o *OllamaClient) resolveThink() bool {
 
 // courseDocs devuelve los documentos de la materia del curso para el prompt de sistema.
 func (o *OllamaClient) courseDocs(course string) string {
-	docs, subject := o.syllabus.For(course)
-	if subject == "" && strings.TrimSpace(course) != "" {
+	docs, subject := o.syllabus.For(course) // documentos de la materia del curso
+	if subject == "" && strings.TrimSpace(course) != "" { // hay curso pero no coincidio con ninguna materia
 		slog.Warn("el curso no coincide con ninguna materia de syllabus/", "course", course)
 	}
 	return docs
@@ -220,9 +225,9 @@ El siguiente paso concreto y un tip para depurar o seguir practicando (por ejemp
 // Límites de lo que se incluye en el mensaje para no desbordar el contexto del modelo.
 const (
 	maxToolOutputChars = 3000 // salida del compilador / del programa
-	maxStdinChars = 1000
+	maxStdinChars = 1000 // entrada del programa
 	maxStatementChars = 3000 // enunciado del taller
-	maxStudentRubricChars = 500
+	maxStudentRubricChars = 500 // criterios del profesor que ve el estudiante
 	reservedTokens = 1100 // espacio para la respuesta
 	thinkTokens = 6000 // espacio extra para el razonamiento (modelos que razonan)
 	maxThinkContext = 16384 // contexto máximo al que se amplía automáticamente si el modelo razona
@@ -230,10 +235,10 @@ const (
 
 // streamChunk is one JSON line from Ollama's streaming response.
 type streamChunk struct {
-	Message chatMessage `json:"message"`
-	Done bool `json:"done"`
-	DoneReason string `json:"done_reason"`
-	Error string `json:"error"`
+	Message chatMessage `json:"message"` // parte del mensaje
+	Done bool `json:"done"` // es la ultima parte
+	DoneReason string `json:"done_reason"` // por que termino
+	Error string `json:"error"` // error de Ollama
 }
 
 // ErrIncomplete indica que el modelo alcanzó el límite de longitud sin terminar.
@@ -242,8 +247,9 @@ var ErrIncomplete = errors.New("la respuesta de la IA quedó incompleta porque a
 // ErrPromptTooLong indica que el código no cabe en el contexto del modelo.
 var ErrPromptTooLong = errors.New("tu código es demasiado largo para analizarlo de una vez; prueba con la parte que te genera dudas")
 
+// recorta un texto a max bytes y avisa que se recorto
 func truncate(s string, max int) string {
-	if len(s) <= max {
+	if len(s) <= max { // cabe completo
 		return s
 	}
 	return s[:max] + "\n... (recortado)"
@@ -251,15 +257,16 @@ func truncate(s string, max int) string {
 
 // numberLines antepone el número de línea para que el modelo cite líneas reales.
 func numberLines(code string) string {
-	lines := strings.Split(strings.TrimRight(code, "\n"), "\n")
-	width := len(fmt.Sprint(len(lines)))
+	lines := strings.Split(strings.TrimRight(code, "\n"), "\n") // lineas del codigo
+	width := len(fmt.Sprint(len(lines))) // digitos del ultimo numero para alinear
 	var b strings.Builder
 	for i, line := range lines {
-		fmt.Fprintf(&b, "%*d | %s\n", width, i+1, line)
+		fmt.Fprintf(&b, "%*d | %s\n", width, i+1, line) // numero alineado, barra y la linea
 	}
 	return b.String()
 }
 
+// escribe un titulo y un bloque de codigo markdown con el contenido
 func writeBlock(b *strings.Builder, title, lang, content string) {
 	fmt.Fprintf(b, "%s\n```%s\n%s\n```\n\n", title, lang, strings.TrimRight(content, "\n"))
 }
@@ -267,43 +274,45 @@ func writeBlock(b *strings.Builder, title, lang, content string) {
 // BuildMessages constructs the chat messages for a feedback request.
 // statement es el enunciado del taller (vacío si el estudiante no eligió uno).
 func (o *OllamaClient) BuildMessages(req model.FeedbackRequest, statement, rubric string, style []string) []chatMessage {
-	prompt, ask := systemPromptFormal, "Dame retroalimentación formativa sobre mi código.\n\n"
-	if req.Mode == ModeInformal {
+	prompt, ask := systemPromptFormal, "Dame retroalimentación formativa sobre mi código.\n\n" // modo formal por defecto
+	if req.Mode == ModeInformal { // modo informal
 		prompt, ask = systemPromptInformal, "Dame consejos prácticos sobre mi código.\n\n"
 	}
 
+	// mensaje del estudiante con todos los datos
 	var b strings.Builder
 	b.WriteString(ask)
-	if statement = strings.TrimSpace(statement); statement != "" {
+	if statement = strings.TrimSpace(statement); statement != "" { // enunciado del taller
 		writeBlock(&b, "Enunciado del taller (escrito por mi profesor):", "", truncate(statement, maxStatementChars))
 	}
-	if rubric = strings.TrimSpace(rubric); rubric != "" {
+	if rubric = strings.TrimSpace(rubric); rubric != "" { // criterios del profesor
 		writeBlock(&b, "Criterios de evaluación de mi profesor (orientan la retroalimentación; no me pongas nota):", "", truncate(rubric, maxStudentRubricChars))
 	}
-	writeBlock(&b, "Mi código (con números de línea):", "cpp", numberLines(req.Code))
-	if req.Compiled {
+	writeBlock(&b, "Mi código (con números de línea):", "cpp", numberLines(req.Code)) // codigo numerado
+	if req.Compiled { // los casos solo valen si se compilo esta version
 		writeTests(&b, req.Tests)
 	}
-	writeStyle(&b, style)
+	writeStyle(&b, style) // problemas de estilo detectados
 
+	// estado de la compilacion y ejecucion
 	switch {
-	case !req.Compiled:
+	case !req.Compiled: // codigo sin compilar
 		b.WriteString("Estado: todavía no he compilado esta versión del código.\n\n")
-	case !req.Success:
+	case !req.Success: // no compilo
 		b.WriteString("Estado: el código NO compiló.\n\n")
-		if req.CompilerOutput != "" {
+		if req.CompilerOutput != "" { // errores de g++
 			writeBlock(&b, "Mensajes del compilador:", "", truncate(req.CompilerOutput, maxToolOutputChars))
 		}
-	default:
+	default: // compilo
 		b.WriteString("Estado: el código compiló correctamente.\n\n")
-		if req.CompilerOutput != "" {
+		if req.CompilerOutput != "" { // advertencias de g++
 			writeBlock(&b, "Advertencias del compilador:", "", truncate(req.CompilerOutput, maxToolOutputChars))
 		}
 		if req.Stdin != "" {
 			writeBlock(&b, "Entrada que le di al programa:", "", truncate(req.Stdin, maxStdinChars))
 		}
 		out := req.ProgramOutput
-		if out == "" {
+		if out == "" { // aclara que no imprimio nada
 			out = "(el programa no imprimió nada)"
 		}
 		writeBlock(&b, "Salida del programa:", "", truncate(out, maxToolOutputChars))
@@ -316,8 +325,8 @@ func (o *OllamaClient) BuildMessages(req model.FeedbackRequest, statement, rubri
 	}
 
 	return []chatMessage{
-		{Role: "system", Content: fmt.Sprintf(prompt, o.courseDocs(req.Course))},
-		{Role: "user", Content: b.String()},
+		{Role: "system", Content: fmt.Sprintf(prompt, o.courseDocs(req.Course))}, // instrucciones con los documentos del curso
+		{Role: "user", Content: b.String()}, // datos del estudiante
 	}
 }
 
@@ -326,7 +335,7 @@ func (o *OllamaClient) BuildMessages(req model.FeedbackRequest, statement, rubri
 func estimateTokens(messages []chatMessage) int {
 	n := 0
 	for _, m := range messages {
-		n += len(m.Content)/3 + 8
+		n += len(m.Content)/3 + 8 // 3 bytes por token mas un margen por mensaje
 	}
 	return n
 }
@@ -334,12 +343,12 @@ func estimateTokens(messages []chatMessage) int {
 // StreamFeedback sends student code to Ollama and streams the response token by token.
 // The onToken callback is called for each chunk of text as it arrives.
 func (o *OllamaClient) StreamFeedback(ctx context.Context, fb model.FeedbackRequest, statement, rubric string, onToken func(token string), onReplace func(text string)) (Checks, error) {
-	quality := AnalyzeQuality(fb.Code)
+	quality := AnalyzeQuality(fb.Code) // revision automatica de estilo
 	messages := o.BuildMessages(fb, statement, rubric, quality.Problems())
-	if !o.fits(messages) {
+	if !o.fits(messages) { // si no cabe se quita la rubrica
 		messages = o.BuildMessages(fb, statement, "", quality.Problems())
 	}
-	if !o.fits(messages) {
+	if !o.fits(messages) { // si aun no cabe se quitan los problemas de estilo
 		messages = o.BuildMessages(fb, statement, "", nil)
 	}
 	slog.Info("sending streaming feedback request to Ollama",
@@ -349,18 +358,18 @@ func (o *OllamaClient) StreamFeedback(ctx context.Context, fb model.FeedbackRequ
 		"code_length", len(fb.Code),
 		"est_tokens", estimateTokens(messages),
 	)
-	tracker := NewSectionTracker(onToken)
-	guard := NewSolutionGuard(tracker.Write, fb.Code, statement)
-	err := o.streamChat(ctx, messages, guard.Write)
-	guard.Close()
-	if n := guard.Omitted(); n > 0 {
+	tracker := NewSectionTracker(onToken) // guarda el texto mientras se envia
+	guard := NewSolutionGuard(tracker.Write, fb.Code, statement) // filtro anti-solucion antes de enviar
+	err := o.streamChat(ctx, messages, guard.Write) // pide la respuesta por partes
+	guard.Close() // envia lo pendiente
+	if n := guard.Omitted(); n > 0 { // registra si se oculto codigo
 		slog.Info("filtro anti-solución: código omitido", "fragmentos", n, "mode", fb.Mode)
 	}
 	if err != nil {
 		return Checks{}, err
 	}
-	fixed, checks := Finalize(tracker.Text(), OutcomeOf(fb, statement), quality)
-	if !checks.SectionsOK || !checks.QualityOK {
+	fixed, checks := Finalize(tracker.Text(), OutcomeOf(fb, statement), quality) // completa secciones y calidad
+	if !checks.SectionsOK || !checks.QualityOK { // si se completo algo se reemplaza el texto en el navegador
 		slog.Info("retroalimentación completada", "mode", fb.Mode, "faltaban_secciones", MissingSections(tracker.Text()), "calidad_completa", checks.QualityOK)
 		onReplace(fixed)
 	}
@@ -370,7 +379,7 @@ func (o *OllamaClient) StreamFeedback(ctx context.Context, fb model.FeedbackRequ
 // outputTokens es lo que se reserva para la salida del modelo: la respuesta y, si el
 // modelo razona antes de contestar, su razonamiento (que no se muestra al usuario).
 func (o *OllamaClient) outputTokens() int {
-	if o.think {
+	if o.think { // con razonamiento se reserva mas espacio
 		return reservedTokens + thinkTokens
 	}
 	return reservedTokens
@@ -379,23 +388,25 @@ func (o *OllamaClient) outputTokens() int {
 // contextLimit es el máximo de tokens (entrada + salida) admitido por petición. Con un
 // modelo que razona se amplía hasta maxThinkContext para que quepa el razonamiento.
 func (o *OllamaClient) contextLimit() int {
-	if o.think && o.cfg.OllamaContextSize < maxThinkContext {
+	if o.think && o.cfg.OllamaContextSize < maxThinkContext { // amplia el contexto si el modelo razona
 		return maxThinkContext
 	}
 	return o.cfg.OllamaContextSize
 }
 
+// indica si los mensajes mas la respuesta caben en el contexto
 func (o *OllamaClient) fits(messages []chatMessage) bool {
 	return estimateTokens(messages)+o.outputTokens() <= o.contextLimit()
 }
 
+// arma la peticion para Ollama ajustando el tamaño del contexto
 func (o *OllamaClient) newChatRequest(messages []chatMessage, stream bool, temperature float64) (chatRequest, error) {
-	needed := estimateTokens(messages) + o.outputTokens()
-	if needed > o.contextLimit() {
+	needed := estimateTokens(messages) + o.outputTokens() // tokens de entrada y salida
+	if needed > o.contextLimit() { // no cabe ni ampliando
 		return chatRequest{}, ErrPromptTooLong
 	}
 	numctx := o.cfg.OllamaContextSize
-	if needed > numctx {
+	if needed > numctx { // amplia el contexto redondeando al siguiente multiplo de 1024
 		numctx = (needed + 1023) / 1024 * 1024
 	}
 	return chatRequest{
@@ -405,15 +416,16 @@ func (o *OllamaClient) newChatRequest(messages []chatMessage, stream bool, tempe
 		Think: o.think,
 		KeepAlive: o.cfg.OllamaKeepAlive,
 		Options: chatOptions{
-			NumCtx: numctx,
+			NumCtx: numctx, // contexto calculado
 			Temperature: temperature,
-			NumPredict: o.outputTokens(),
+			NumPredict: o.outputTokens(), // limite de tokens de salida
 		},
 	}, nil
 }
 
+// envia la peticion a /api/chat y devuelve la respuesta si fue exitosa
 func (o *OllamaClient) doChat(ctx context.Context, reqBody chatRequest) (*http.Response, error) {
-	bodyBytes, err := json.Marshal(reqBody)
+	bodyBytes, err := json.Marshal(reqBody) // convierte la peticion en JSON
 	if err != nil {
 		return nil, fmt.Errorf("marshaling request: %w", err)
 	}
@@ -423,20 +435,21 @@ func (o *OllamaClient) doChat(ctx context.Context, reqBody chatRequest) (*http.R
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := o.client.Do(req)
+	resp, err := o.client.Do(req) // hace la peticion
 	if err != nil {
 		return nil, fmt.Errorf("no se pudo conectar a ollama: %w", err)
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK { // Ollama respondio con error
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(resp.Body) // lee el mensaje de error
 		return nil, fmt.Errorf("Ollama respondio %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return resp, nil
 }
 
+// envia la conversacion con streaming y llama a onToken con cada parte que llega
 func (o *OllamaClient) streamChat(ctx context.Context, messages []chatMessage, onToken func(token string)) error {
-	reqBody, err := o.newChatRequest(messages, true, 0.2)
+	reqBody, err := o.newChatRequest(messages, true, 0.2) // con streaming y temperatura baja
 	if err != nil {
 		return err
 	}
@@ -446,20 +459,20 @@ func (o *OllamaClient) streamChat(ctx context.Context, messages []chatMessage, o
 	}
 	defer resp.Body.Close()
 
-	decoder := json.NewDecoder(resp.Body)
-	for decoder.More() {
+	decoder := json.NewDecoder(resp.Body) // Ollama envia un JSON por linea
+	for decoder.More() { // mientras lleguen partes
 		var chunk streamChunk
-		if err := decoder.Decode(&chunk); err != nil {
+		if err := decoder.Decode(&chunk); err != nil { // lee la siguiente parte
 			return fmt.Errorf("decoding stream chunk: %w", err)
 		}
-		if chunk.Error != "" {
+		if chunk.Error != "" { // Ollama reporto un error a mitad de camino
 			return fmt.Errorf("Ollama: %s", chunk.Error)
 		}
-		if chunk.Message.Content != "" {
+		if chunk.Message.Content != "" { // reenvia el texto recibido
 			onToken(chunk.Message.Content)
 		}
-		if chunk.Done {
-			if chunk.DoneReason == "length" {
+		if chunk.Done { // ultima parte
+			if chunk.DoneReason == "length" { // se corto por longitud
 				return ErrIncomplete
 			}
 			break
@@ -468,20 +481,21 @@ func (o *OllamaClient) streamChat(ctx context.Context, messages []chatMessage, o
 	return nil
 }
 
+// revisa que Ollama este encendido y responda
 func (o *OllamaClient) Ping(ctx context.Context) error {
-	url := o.cfg.OllamaBaseURL + "/api/tags"
+	url := o.cfg.OllamaBaseURL + "/api/tags" // lista de modelos, es la peticion mas liviana
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
 
 	resp, err := o.client.Do(req)
-	if err != nil {
+	if err != nil { // Ollama no responde
 		return fmt.Errorf("cannot reach Ollama at %s: %w", o.cfg.OllamaBaseURL, err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK { // respondio con error
 		return fmt.Errorf("Ollama returned status %d", resp.StatusCode)
 	}
 

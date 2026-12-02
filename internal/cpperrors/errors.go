@@ -15,39 +15,43 @@ var diagPrefix = regexp.MustCompile(`^[^:\s]+:\d+:\d+:\s*`)
 // FirstError devuelve el primer mensaje de error de g++ sin la ruta ni la posición
 // (por ejemplo "expected ';' before 'if'"), para agrupar errores frecuentes.
 func FirstError(compilerOutput string) string {
-	for _, line := range strings.Split(compilerOutput, "\n") {
-		line = diagPrefix.ReplaceAllString(strings.TrimSpace(line), "")
-		if rest, ok := strings.CutPrefix(line, "error: "); ok {
+	for _, line := range strings.Split(compilerOutput, "\n") { // recorre la salida de g++ linea por linea
+		line = diagPrefix.ReplaceAllString(strings.TrimSpace(line), "") // quita el archivo y la posicion
+		if rest, ok := strings.CutPrefix(line, "error: "); ok { // primera linea que es un error
 			rest = strings.TrimSpace(rest)
-			if len(rest) > 160 {
+			if len(rest) > 160 { // recorta mensajes muy largos
 				rest = rest[:160]
 			}
-			return strings.ToValidUTF8(rest, "")
+			return strings.ToValidUTF8(rest, "") // quita bytes que no son UTF-8 validos
 		}
-		if rest, ok := strings.CutPrefix(line, "fatal error: "); ok {
+		if rest, ok := strings.CutPrefix(line, "fatal error: "); ok { // errores fatales como un include que no existe
 			return strings.ToValidUTF8(strings.TrimSpace(rest), "")
 		}
 	}
-	return ""
+	return "" // no hubo errores
 }
 
+// texto entre comillas simples, dobles o tipograficas dentro de un mensaje de g++
 var quoted = regexp.MustCompile(`[‘'"]([^’'"]*)[’'"]`)
 
+// nombres que se dejan visibles al normalizar porque explican el error
 var keepNames = map[string]bool{"cout": true, "cin": true, "endl": true, "string": true, "getline": true,
 	"setprecision": true, "fixed": true, "sqrt": true, "pow": true, "main": true, "else": true, "if": true, "return": true,
 	"for": true, "while": true, "do": true, "switch": true, "case": true, "break": true, "int": true, "double": true,
 	"float": true, "char": true, "bool": true, "void": true}
 
+// reemplaza los nombres propios del estudiante por '…' para que errores iguales se agrupen juntos
 func NormalizeError(msg string) string {
-	return quoted.ReplaceAllStringFunc(strings.TrimSpace(msg), func(m string) string {
-		inner := quoted.FindStringSubmatch(m)[1]
-		if keepNames[inner] || strings.HasPrefix(inner, "operator") || !strings.ContainsAny(strings.ToLower(inner), "abcdefghijklmnopqrstuvwxyz_0123456789") {
+	return quoted.ReplaceAllStringFunc(strings.TrimSpace(msg), func(m string) string { // revisa cada texto entre comillas
+		inner := quoted.FindStringSubmatch(m)[1] // lo que hay dentro de las comillas
+		if keepNames[inner] || strings.HasPrefix(inner, "operator") || !strings.ContainsAny(strings.ToLower(inner), "abcdefghijklmnopqrstuvwxyz_0123456789") { // palabras clave, operadores o simbolos se conservan
 			return "'" + inner + "'"
 		}
-		return "'…'"
+		return "'…'" // variables y funciones del estudiante se ocultan
 	})
 }
 
+// patrones de errores de g++ con su explicacion en español
 var explanations = []struct{ pattern, text string }{
 	{"'cout' was not declared", "Falta #include <iostream> o using namespace std; antes de usar cout."},
 	{"'cin' was not declared", "Falta #include <iostream> o using namespace std; antes de usar cin."},
@@ -78,57 +82,61 @@ var explanations = []struct{ pattern, text string }{
 	{"invalid operands", "Se aplica un operador a tipos que no lo admiten (por ejemplo, % con números con decimales)."},
 }
 
+// busca la explicacion en español de un error ya normalizado
 func ExplainError(normalized string) string {
-	for _, e := range explanations {
-		if strings.Contains(normalized, e.pattern) {
+	for _, e := range explanations { // recorre los patrones en orden
+		if strings.Contains(normalized, e.pattern) { // el primero que coincide gana
 			return e.text
 		}
 	}
-	return ""
+	return "" // error sin explicacion conocida
 }
 
+// traduce un error al ejecutar en un titulo y una explicacion segun el codigo de salida
 func DescribeRuntime(runError string, exitCode int) (string, string) {
 	switch {
-	case strings.Contains(runError, "tiempo"):
+	case strings.Contains(runError, "tiempo"): // timeout
 		return "Se agotó el tiempo de ejecución", "Un ciclo que no termina o un programa que espera una entrada que no recibe."
-	case exitCode == 136:
+	case exitCode == 136: // señal SIGFPE
 		return "División entera por cero", "Se dividió (o se sacó módulo) entre una variable que valía 0."
-	case exitCode == 139:
+	case exitCode == 139: // señal SIGSEGV
 		return "Acceso a memoria inválida", "Un índice fuera del arreglo o la matriz, o un ciclo que se pasa del tamaño."
-	case exitCode == 134:
+	case exitCode == 134: // señal SIGABRT
 		return "El programa abortó", "Una operación inválida en tiempo de ejecución, por ejemplo convertir un texto que no es número."
-	case exitCode < 0:
+	case exitCode < 0: // termino por una señal desconocida
 		return "El programa terminó de forma anormal", "Suele ser un índice fuera del arreglo o una división por cero."
-	default:
+	default: // main devolvio un codigo distinto de 0
 		return fmt.Sprintf("Terminó con código de salida %d", exitCode), "main devolvió un valor distinto de 0 o el programa se detuvo con un error."
 	}
 }
 
+// linea de error de g++ con su numero de linea y su mensaje
 var diagLine = regexp.MustCompile(`^[^:\s]+:(\d+):\d+:\s*(?:fatal )?error:\s*(.+)$`)
 
-const maxExplanations = 5
+const maxExplanations = 5 // maximo de explicaciones que se muestran
 
+// arma la lista de explicaciones de los errores de compilacion y ejecucion de un resultado
 func Explain(result *model.CompileResult) []model.ErrorExplanation {
-	var out []model.ErrorExplanation
-	seen := map[string]bool{}
-	for _, line := range strings.Split(result.CompilerOutput, "\n") {
-		m := diagLine.FindStringSubmatch(strings.TrimSpace(line))
+	var out []model.ErrorExplanation // explicaciones encontradas
+	seen := map[string]bool{} // evita repetir la misma explicacion en la misma linea
+	for _, line := range strings.Split(result.CompilerOutput, "\n") { // recorre la salida de g++
+		m := diagLine.FindStringSubmatch(strings.TrimSpace(line)) // extrae linea y mensaje
 		if m == nil {
-			continue
+			continue // no es una linea de error
 		}
-		text := ExplainError(NormalizeError(m[2]))
+		text := ExplainError(NormalizeError(m[2])) // busca la explicacion del mensaje
 		key := m[1] + text
-		if text == "" || seen[key] {
+		if text == "" || seen[key] { // sin explicacion o repetida
 			continue
 		}
 		seen[key] = true
-		n, _ := strconv.Atoi(m[1])
+		n, _ := strconv.Atoi(m[1]) // numero de linea
 		out = append(out, model.ErrorExplanation{Line: n, Message: strings.ToValidUTF8(m[2], ""), Explanation: text})
-		if len(out) == maxExplanations {
+		if len(out) == maxExplanations { // no muestra mas del maximo
 			break
 		}
 	}
-	if result.Success && (result.ExitCode != 0 || result.Error != "") {
+	if result.Success && (result.ExitCode != 0 || result.Error != "") { // compilo pero fallo al ejecutar
 		title, text := DescribeRuntime(result.Error, result.ExitCode)
 		out = append(out, model.ErrorExplanation{Message: title, Explanation: text})
 	}

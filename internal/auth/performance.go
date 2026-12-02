@@ -8,29 +8,29 @@ import (
 // Cortes de las bandas del gráfico nota vs. esfuerzo. La nota aprueba desde 3.0 y el
 // esfuerzo se mide en intentos de compilación por taller trabajado.
 var (
-	PerformanceGradeCuts  = [2]float64{3, 4}
-	PerformanceEffortCuts = [2]float64{3, 6}
+	PerformanceGradeCuts  = [2]float64{3, 4} // nota baja menor a 3, media hasta 4, alta desde 4
+	PerformanceEffortCuts = [2]float64{3, 6} // esfuerzo bajo menor a 3 intentos por taller, medio hasta 6
 )
 
 // Qué tan pronto conviene actuar con los estudiantes de una categoría.
 const (
-	AttentionHigh   = "prioritaria"
-	AttentionMedium = "seguimiento"
-	AttentionLow    = "va_bien"
-	AttentionReview = "pendiente"
+	AttentionHigh   = "prioritaria" // actuar ya
+	AttentionMedium = "seguimiento" // hacer seguimiento
+	AttentionLow    = "va_bien" // va bien
+	AttentionReview = "pendiente" // falta la nota del profesor
 )
 
 // PerformanceCategory describe la situación de un estudiante para orientar al docente.
 // EffortBand y GradeBand ubican la categoría en el gráfico, de 0 (bajo) a 2 (alto), y
 // valen -1 si la categoría es de estudiantes que aún no tienen nota.
 type PerformanceCategory struct {
-	Key        string `json:"key"`
-	Title      string `json:"title"`
+	Key        string `json:"key"` // identificador de la categoria
+	Title      string `json:"title"` // nombre visible
 	Status     string `json:"status"` // cómo va
 	Needs      string `json:"needs"`  // qué necesita
-	Attention  string `json:"attention"`
-	EffortBand int    `json:"effort_band"`
-	GradeBand  int    `json:"grade_band"`
+	Attention  string `json:"attention"` // que tan urgente es
+	EffortBand int    `json:"effort_band"` // columna del grafico
+	GradeBand  int    `json:"grade_band"` // fila del grafico
 }
 
 // PerformanceCategories está en el orden en que conviene atender a los estudiantes.
@@ -63,46 +63,48 @@ var PerformanceCategories = []PerformanceCategory{
 
 // performanceCategoryKeys ubica las categorías con nota por [esfuerzo][nota].
 var performanceCategoryKeys = func() (m [3][3]string) {
-	for _, c := range PerformanceCategories {
-		if c.GradeBand >= 0 {
-			m[c.EffortBand][c.GradeBand] = c.Key
+	for _, c := range PerformanceCategories { // recorre las categorias
+		if c.GradeBand >= 0 { // solo las que van en el grafico
+			m[c.EffortBand][c.GradeBand] = c.Key // ubica la categoria en su casilla
 		}
 	}
 	return m
 }()
 
+// convierte un valor en banda 0, 1 o 2 segun los cortes
 func performanceBand(v float64, cuts [2]float64) int {
 	switch {
-	case v < cuts[0]:
+	case v < cuts[0]: // banda baja
 		return 0
-	case v < cuts[1]:
+	case v < cuts[1]: // banda media
 		return 1
 	}
-	return 2
+	return 2 // banda alta
 }
 
 // StudentPerformance resume el resultado y el trabajo de un estudiante en una clase.
 type StudentPerformance struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
+	ID          string   `json:"id"` // id del estudiante
+	Name        string   `json:"name"` // nombre
 	Grade       *float64 `json:"grade"`        // promedio de las notas del docente; nil si aún no tiene
 	GradedCount int      `json:"graded_count"` // talleres con nota del docente
 	Attempts    int      `json:"attempts"`     // intentos de compilación
 	Submissions int      `json:"submissions"`  // entregas oficiales
 	Assignments int      `json:"assignments"`  // talleres en los que trabajó
 	Effort      float64  `json:"effort"`       // intentos por taller trabajado
-	Category    string   `json:"category"`
+	Category    string   `json:"category"` // categoria asignada
 }
 
+// asigna la categoria segun nota, esfuerzo y actividad
 func (p *StudentPerformance) categorize() {
 	switch {
-	case p.Grade != nil:
+	case p.Grade != nil: // con nota se ubica en el grafico
 		p.Category = performanceCategoryKeys[performanceBand(p.Effort, PerformanceEffortCuts)][performanceBand(*p.Grade, PerformanceGradeCuts)]
-	case p.Submissions > 0:
+	case p.Submissions > 0: // entrego pero no tiene nota
 		p.Category = "por_calificar"
-	case p.Attempts > 0:
+	case p.Attempts > 0: // compila pero no entrega
 		p.Category = "sin_entregar"
-	default:
+	default: // sin actividad
 		p.Category = "sin_actividad"
 	}
 }
@@ -112,7 +114,7 @@ func (p *StudentPerformance) categorize() {
 // calificada más reciente, y solo cuentan las notas puestas por el docente: una
 // devuelta, o un borrador que no sea la propuesta de la IA sin revisar.
 func (s *Store) GroupPerformance(teacherID, groupID, assignmentID string) ([]StudentPerformance, error) {
-	if _, err := s.ownedGroup(s.db, teacherID, groupID); err != nil {
+	if _, err := s.ownedGroup(s.db, teacherID, groupID); err != nil { // la clase debe ser del profesor
 		return nil, err
 	}
 	rows, err := s.db.Query(`SELECT u.id, u.name FROM group_students gs JOIN users u ON u.id = gs.student_id
@@ -120,8 +122,8 @@ func (s *Store) GroupPerformance(teacherID, groupID, assignmentID string) ([]Stu
 	if err != nil {
 		return nil, err
 	}
-	out := []StudentPerformance{}
-	index := map[string]int{}
+	out := []StudentPerformance{} // un resultado por estudiante
+	index := map[string]int{} // posicion de cada estudiante
 	for rows.Next() {
 		var p StudentPerformance
 		if err := rows.Scan(&p.ID, &p.Name); err != nil {
@@ -147,15 +149,15 @@ func (s *Store) GroupPerformance(teacherID, groupID, assignmentID string) ([]Stu
 		return nil, err
 	}
 	defer rows.Close()
-	worked := map[string]map[string]bool{}
-	graded := map[string]map[string]float64{}
+	worked := map[string]map[string]bool{} // talleres trabajados por estudiante
+	graded := map[string]map[string]float64{} // nota por taller por estudiante
 	for rows.Next() {
 		var student, kind, assignment, id string
 		var grade sql.NullFloat64
 		if err := rows.Scan(&student, &kind, &assignment, &id, &grade); err != nil {
 			return nil, err
 		}
-		i, ok := index[student]
+		i, ok := index[student] // posicion del estudiante
 		if !ok {
 			continue // ya salió de la clase
 		}
@@ -163,16 +165,16 @@ func (s *Store) GroupPerformance(teacherID, groupID, assignmentID string) ([]Stu
 			worked[student], graded[student] = map[string]bool{}, map[string]float64{}
 		}
 		worked[student][assignment] = true // sin taller: todo cuenta como práctica libre
-		if kind == KindAttempt {
+		if kind == KindAttempt { // los intentos solo suman esfuerzo
 			out[i].Attempts++
 			continue
 		}
-		out[i].Submissions++
-		key := assignment
+		out[i].Submissions++ // entrega oficial
+		key := assignment // la nota se guarda por taller
 		if key == "" {
 			key = id // una entrega sin taller es una nota aparte
 		}
-		if _, done := graded[student][key]; !done && grade.Valid {
+		if _, done := graded[student][key]; !done && grade.Valid { // se queda con la primera, que es la mas reciente
 			graded[student][key] = grade.Float64
 		}
 	}
@@ -180,22 +182,22 @@ func (s *Store) GroupPerformance(teacherID, groupID, assignmentID string) ([]Stu
 		return nil, err
 	}
 
-	for i := range out {
+	for i := range out { // calcula esfuerzo, promedio y categoria
 		p := &out[i]
-		p.Assignments = len(worked[p.ID])
-		if p.Assignments > 0 {
+		p.Assignments = len(worked[p.ID]) // talleres trabajados
+		if p.Assignments > 0 { // intentos por taller
 			p.Effort = float64(p.Attempts) / float64(p.Assignments)
 		}
-		if g := graded[p.ID]; len(g) > 0 {
+		if g := graded[p.ID]; len(g) > 0 { // tiene notas
 			sum := 0.0
 			for _, v := range g {
 				sum += v
 			}
 			// A centésimas: 4.3 y 4.6 deben dar 4.45, no 4.4499999.
 			avg := math.Round(sum/float64(len(g))*100) / 100
-			p.Grade, p.GradedCount = &avg, len(g)
+			p.Grade, p.GradedCount = &avg, len(g) // promedio y cantidad
 		}
-		p.categorize()
+		p.categorize() // asigna la categoria
 	}
 	return out, nil
 }

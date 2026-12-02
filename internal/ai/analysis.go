@@ -10,16 +10,16 @@ import (
 
 // ProcessEntry es un intento de compilación o una entrega oficial de un estudiante.
 type ProcessEntry struct {
-	When time.Time
-	Official bool
-	AssignmentTitle string
-	Success bool
-	RunError string
-	ExitCode int
-	CompilerOutput string
-	Stdin string
-	ProgramOutput string
-	Code string
+	When time.Time // cuando se hizo
+	Official bool // entrega oficial o solo intento
+	AssignmentTitle string // taller al que corresponde
+	Success bool // compilo
+	RunError string // error al ejecutar
+	ExitCode int // codigo de salida
+	CompilerOutput string // mensajes de g++
+	Stdin string // entrada usada
+	ProgramOutput string // salida del programa
+	Code string // codigo fuente
 }
 
 // systemPromptAnalysis va dirigido al profesor, no al estudiante: resume el proceso
@@ -50,20 +50,21 @@ CRITERIOS DEL CURSO:
 
 // Límites del mensaje de análisis.
 const (
-	analysisErrorChars = 500
-	analysisOutputChars = 300
-	analysisCodeChars = 4000
+	analysisErrorChars = 500 // caracteres de errores de g++ por registro
+	analysisOutputChars = 300 // caracteres de entrada y salida por registro
+	analysisCodeChars = 4000 // caracteres del ultimo codigo
 )
 
+// describe en una frase como termino un intento o entrega
 func entryStatus(e ProcessEntry) string {
 	switch {
-	case !e.Success:
+	case !e.Success: // no paso la compilacion
 		return "no compiló"
-	case e.RunError != "":
+	case e.RunError != "": // fallo al ejecutar
 		return "compiló, pero falló al ejecutar: " + e.RunError
-	case e.ExitCode != 0:
+	case e.ExitCode != 0: // main devolvio un codigo distinto de 0
 		return fmt.Sprintf("compiló, pero terminó con código de salida %d", e.ExitCode)
-	default:
+	default: // todo bien
 		return "compiló y ejecutó"
 	}
 }
@@ -71,19 +72,20 @@ func entryStatus(e ProcessEntry) string {
 // buildAnalysisMessages describe el proceso; si no cabe en el contexto, descarta los
 // registros más antiguos (se conserva siempre el último código completo).
 func (o *OllamaClient) buildAnalysisMessages(entries []ProcessEntry, course string) []chatMessage {
-	system := chatMessage{Role: "system", Content: fmt.Sprintf(systemPromptAnalysis, o.courseDocs(course))}
+	system := chatMessage{Role: "system", Content: fmt.Sprintf(systemPromptAnalysis, o.courseDocs(course))} // instrucciones con los criterios del curso
 	for {
-		msgs := []chatMessage{system, {Role: "user", Content: describeProcess(entries)}}
-		if len(entries) <= 1 || estimateTokens(msgs)+o.outputTokens() <= o.contextLimit() {
+		msgs := []chatMessage{system, {Role: "user", Content: describeProcess(entries)}} // arma el mensaje con todos los registros que quedan
+		if len(entries) <= 1 || estimateTokens(msgs)+o.outputTokens() <= o.contextLimit() { // cabe en el contexto o ya solo queda uno
 			return msgs
 		}
-		entries = entries[1:]
+		entries = entries[1:] // quita el registro mas antiguo y vuelve a intentar
 	}
 }
 
+// convierte los registros del proceso en el texto que lee el modelo
 func describeProcess(entries []ProcessEntry) string {
 	var b strings.Builder
-	attempts, official := 0, 0
+	attempts, official := 0, 0 // conteo de intentos y entregas
 	for _, e := range entries {
 		if e.Official {
 			official++
@@ -93,19 +95,19 @@ func describeProcess(entries []ProcessEntry) string {
 	}
 	fmt.Fprintf(&b, "Proceso del estudiante en esta clase (del más antiguo al más reciente): %d intentos de compilación y %d entregas oficiales.\n\n", attempts, official)
 
-	for i, e := range entries {
+	for i, e := range entries { // un titulo por cada registro
 		kind := "Intento"
 		if e.Official {
 			kind = "ENTREGA OFICIAL"
 		}
-		fmt.Fprintf(&b, "### %d. %s (%s) — %s", i+1, kind, e.When.Local().Format("02/01 15:04"), entryStatus(e))
+		fmt.Fprintf(&b, "### %d. %s (%s) — %s", i+1, kind, e.When.Local().Format("02/01 15:04"), entryStatus(e)) // numero, tipo, fecha y estado
 		if e.AssignmentTitle != "" {
 			fmt.Fprintf(&b, " — taller: %s", e.AssignmentTitle)
 		}
 		b.WriteString("\n")
-		if !e.Success && strings.TrimSpace(e.CompilerOutput) != "" {
+		if !e.Success && strings.TrimSpace(e.CompilerOutput) != "" { // si no compilo se muestran los errores
 			writeBlock(&b, "Mensajes del compilador:", "", truncate(e.CompilerOutput, analysisErrorChars))
-		} else if e.Success {
+		} else if e.Success { // si compilo se muestran entrada y salida
 			if e.Stdin != "" {
 				writeBlock(&b, "Entrada:", "", truncate(e.Stdin, analysisOutputChars))
 			}
@@ -113,21 +115,21 @@ func describeProcess(entries []ProcessEntry) string {
 		}
 	}
 
-	last := entries[len(entries)-1]
+	last := entries[len(entries)-1] // registro mas reciente
 	writeBlock(&b, "Código del registro más reciente (con números de línea):", "cpp", truncate(numberLines(last.Code), analysisCodeChars))
 	return b.String()
 }
 
 // StreamAnalysis genera, para el profesor, un análisis del proceso de un estudiante.
 func (o *OllamaClient) StreamAnalysis(ctx context.Context, entries []ProcessEntry, course string, onToken func(token string)) error {
-	if len(entries) == 0 {
+	if len(entries) == 0 { // no hay nada que analizar
 		return fmt.Errorf("este estudiante todavía no tiene intentos ni entregas en la clase")
 	}
-	messages := o.buildAnalysisMessages(entries, course)
+	messages := o.buildAnalysisMessages(entries, course) // mensajes que caben en el contexto
 	slog.Info("sending process analysis request to Ollama",
 		"model", o.cfg.OllamaModel,
 		"entries", len(entries),
 		"est_tokens", estimateTokens(messages),
 	)
-	return o.streamChat(ctx, messages, onToken)
+	return o.streamChat(ctx, messages, onToken) // envia y va devolviendo la respuesta por partes
 }

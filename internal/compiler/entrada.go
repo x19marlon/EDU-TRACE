@@ -1,10 +1,12 @@
 package compiler
 
+// nombres que usan el compilador y el programa para activar la entrada educativa
 const (
-	entradaHeaderName = "edutrace_entrada.h"
-	entradaEnvVar = "EDUTRACE_SALTO"
+	entradaHeaderName = "edutrace_entrada.h" // cabecera que g++ incluye en cada programa
+	entradaEnvVar = "EDUTRACE_SALTO" // variable que activa el salto de linea despues de leer
 )
 
+// codigo C++ que hace que la salida salte de linea sola despues de un cin, como en una terminal
 const entradaHeader = `#pragma GCC system_header
 #include <cstdio>
 #include <cstdlib>

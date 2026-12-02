@@ -19,81 +19,87 @@ import (
 	"github.com/marlon/edu-trace/internal/mail"
 )
 
+// punto de entrada del backend, arma todas las piezas y levanta el servidor HTTP
 func main() {
-	cfg := config.Load()
+	cfg := config.Load() // lee la configuracion desde las variables de entorno
 
-	if err := compiler.CheckSandbox(cfg.Sandbox); err != nil {
+	// verificacion del sandbox antes de aceptar codigo de estudiantes
+	if err := compiler.CheckSandbox(cfg.Sandbox); err != nil { // revisa que bubblewrap este disponible
 		slog.Error("sandbox no disponible — el servidor no ejecutará código sin aislamiento", "error", err)
-		os.Exit(1)
+		os.Exit(1) // sin aislamiento no se arranca
 	}
-	if cfg.Sandbox == "none" {
+	if cfg.Sandbox == "none" { // modo desarrollo sin aislamiento
 		slog.Warn("SANDBOX=none: el código de los estudiantes se ejecuta SIN aislamiento, úsalo solo en desarrollo")
-	} else if !compiler.TmpLimited() {
+	} else if !compiler.TmpLimited() { // version vieja de bubblewrap que no limita /tmp
 		slog.Warn("esta versión de bubblewrap no limita el tamaño de /tmp en el sandbox; actualízala a 0.8 o superior")
 	}
-	if !cfg.CookieSecure && strings.HasPrefix(cfg.PublicURL, "https://") {
+	if !cfg.CookieSecure && strings.HasPrefix(cfg.PublicURL, "https://") { // aviso si hay https pero la cookie no es segura
 		slog.Warn("PUBLIC_URL usa HTTPS pero COOKIE_SECURE no es true: la cookie de sesión podría viajar sin cifrar")
 	}
 
-	store, err := auth.OpenStore(cfg.DataDir, cfg.SessionTTL)
+	// apertura de la base de datos
+	store, err := auth.OpenStore(cfg.DataDir, cfg.SessionTTL) // abre SQLite y aplica el esquema
 	if err != nil {
 		slog.Error("no se pudo abrir el almacén de usuarios", "error", err)
-		os.Exit(1)
+		os.Exit(1) // sin base de datos no hay servidor
 	}
-	if cfg.TeacherCode == "" {
+	if cfg.TeacherCode == "" { // sin codigo docente nadie puede registrarse como profesor
 		slog.Warn("TEACHER_CODE vacío: el registro de cuentas docentes está deshabilitado")
 	}
-	store.SetRetention(time.Duration(cfg.RetentionDays) * 24 * time.Hour)
+	store.SetRetention(time.Duration(cfg.RetentionDays) * 24 * time.Hour) // dias que se guardan los datos de periodos cerrados
 
-	comp := compiler.New(cfg)
+	comp := compiler.New(cfg) // compilador con su limite de sandboxes simultaneos
 
 	// Initialize Ollama client (non-fatal if unavailable).
-	var ollama *ai.OllamaClient
-	ollamaClient, err := ai.NewOllamaClient(cfg)
+	var ollama *ai.OllamaClient // queda en nil si Ollama no responde
+	ollamaClient, err := ai.NewOllamaClient(cfg) // intenta conectarse al modelo local
 	if err != nil {
-		slog.Warn("Ollama not available — feedback disabled", "error", err)
+		slog.Warn("Ollama not available — feedback disabled", "error", err) // la plataforma sigue funcionando sin IA
 	} else {
-		ollama = ollamaClient
+		ollama = ollamaClient // cliente listo para usar
 	}
 
-	drafts := handler.NewDraftQueue(store, ollama, time.Duration(cfg.OllamaTimeout)*time.Second)
-	workerCtx, stopWorker := context.WithCancel(context.Background())
-	defer stopWorker()
-	go drafts.Run(workerCtx)
-	mailCfg := mail.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}
-	go handler.NewMailer(store, mailCfg, cfg.PublicURL).Run(workerCtx)
-	if cfg.RetentionDays > 0 {
-		go purgeLoop(workerCtx, store)
+	// trabajos en segundo plano
+	drafts := handler.NewDraftQueue(store, ollama, time.Duration(cfg.OllamaTimeout)*time.Second) // cola de propuestas automaticas de la IA
+	workerCtx, stopWorker := context.WithCancel(context.Background()) // contexto para detener los trabajos al apagar
+	defer stopWorker() // detiene los trabajos al salir de main
+	go drafts.Run(workerCtx) // arranca la cola en su propia goroutine
+	mailCfg := mail.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom} // datos del servidor de correo
+	go handler.NewMailer(store, mailCfg, cfg.PublicURL).Run(workerCtx) // envio periodico de avisos por correo
+	if cfg.RetentionDays > 0 { // solo borra datos si hay plazo de conservacion
+		go purgeLoop(workerCtx, store) // borrado periodico de datos vencidos
 	} else {
 		slog.Warn("RETENTION_DAYS=0: los datos de los periodos cerrados no se borran automáticamente")
 	}
 
-	router := handler.NewRouter(cfg, comp, ollama, store, drafts, mailCfg.Enabled())
+	router := handler.NewRouter(cfg, comp, ollama, store, drafts, mailCfg.Enabled()) // registra todas las rutas y middlewares
 
+	// configuracion del servidor HTTP
 	srv := &http.Server{
-		Addr: net.JoinHostPort(cfg.Host, cfg.Port),
-		Handler: router,
-		ReadTimeout: 15 * time.Second,
+		Addr: net.JoinHostPort(cfg.Host, cfg.Port), // direccion donde escucha
+		Handler: router, // enrutador con todas las rutas
+		ReadTimeout: 15 * time.Second, // tiempo maximo para leer la peticion
 		WriteTimeout: 200 * time.Second, // Long for Ollama responses
-		IdleTimeout: 60 * time.Second,
+		IdleTimeout: 60 * time.Second, // tiempo que se mantiene viva una conexion sin uso
 	}
 
 	// Graceful shutdown.
 	go func() {
-		sigCh := make(chan os.Signal, 1)
-		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		sig := <-sigCh
+		sigCh := make(chan os.Signal, 1) // canal para recibir las señales del sistema
+		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM) // escucha ctrl+c y la señal de systemd
+		sig := <-sigCh // espera hasta que llegue una señal
 		slog.Info("shutting down", "signal", sig.String())
-		stopWorker()
+		stopWorker() // detiene la cola, el correo y el borrado
 
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // 10 segundos para terminar las peticiones en curso
+		defer cancel() // liberacion del contexto
 
-		if err := srv.Shutdown(ctx); err != nil {
+		if err := srv.Shutdown(ctx); err != nil { // cierra el servidor sin cortar peticiones activas
 			slog.Error("shutdown error", "error", err)
 		}
 	}()
 
+	// registro de arranque con la configuracion principal
 	slog.Info("EDU-TRACE server starting",
 		"addr", srv.Addr,
 		"sandbox", cfg.Sandbox,
@@ -103,32 +109,33 @@ func main() {
 		"ollama_enabled", ollama != nil,
 	)
 
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed { // bloquea aqui mientras el servidor atiende peticiones
 		slog.Error("server failed", "error", err)
 		os.Exit(1)
 	}
 
-	if err := store.Close(); err != nil {
+	if err := store.Close(); err != nil { // cierra la base de datos al terminar
 		slog.Error("close store", "error", err)
 	}
 	slog.Info("server stopped")
 }
 
+// borra cada 6 horas los datos que ya superaron el plazo de conservacion
 func purgeLoop(ctx context.Context, store *auth.Store) {
-	ticker := time.NewTicker(6 * time.Hour)
-	defer ticker.Stop()
+	ticker := time.NewTicker(6 * time.Hour) // reloj que avisa cada 6 horas
+	defer ticker.Stop() // detiene el reloj al salir
 	for {
-		report, err := store.Purge(time.Now())
+		report, err := store.Purge(time.Now()) // borra materias, cuentas, avisos y sesiones vencidas
 		if err != nil {
 			slog.Error("borrado de datos vencidos", "error", err)
-		} else if !report.Empty() {
+		} else if !report.Empty() { // solo registra si se borro algo
 			slog.Info("datos vencidos borrados", "materias", report.Courses, "cuentas", report.Accounts,
 				"avisos", report.Notifications, "registros_ia", report.AIRequests, "sesiones", report.Sessions)
 		}
 		select {
-		case <-ctx.Done():
+		case <-ctx.Done(): // el servidor se esta apagando
 			return
-		case <-ticker.C:
+		case <-ticker.C: // pasaron 6 horas, se repite el borrado
 		}
 	}
 }

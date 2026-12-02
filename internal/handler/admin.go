@@ -10,6 +10,7 @@ import (
 	"github.com/marlon/edu-trace/internal/model"
 )
 
+// PATCH para renombrar una materia
 func (h *ClassesHandler) RenameCourse(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
@@ -17,7 +18,7 @@ func (h *ClassesHandler) RenameCourse(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	name, ok := validName(w, req.Name, "materia")
+	name, ok := validName(w, req.Name, "materia") // valida el nombre
 	if !ok {
 		return
 	}
@@ -28,16 +29,18 @@ func (h *ClassesHandler) RenameCourse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"id": r.PathValue("id"), "name": name})
 }
 
+// DELETE de una materia
 func (h *ClassesHandler) DeleteCourse(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFrom(r.Context())
-	if err := h.store.DeleteCourse(user.ID, r.PathValue("id")); err != nil {
+	if err := h.store.DeleteCourse(user.ID, r.PathValue("id")); err != nil { // solo el dueño puede borrarla
 		writeStoreErr(w, err, "eliminar la materia")
 		return
 	}
 	slog.Info("course deleted", "user_id", user.ID, "course_id", r.PathValue("id"))
-	w.WriteHeader(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent) // 204 sin cuerpo
 }
 
+// PATCH para renombrar una clase
 func (h *ClassesHandler) RenameGroup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
@@ -45,7 +48,7 @@ func (h *ClassesHandler) RenameGroup(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	name, ok := validName(w, req.Name, "clase")
+	name, ok := validName(w, req.Name, "clase") // valida el nombre
 	if !ok {
 		return
 	}
@@ -56,6 +59,7 @@ func (h *ClassesHandler) RenameGroup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"id": r.PathValue("id"), "name": name})
 }
 
+// DELETE de una clase
 func (h *ClassesHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFrom(r.Context())
 	if err := h.store.DeleteGroup(user.ID, r.PathValue("id")); err != nil {
@@ -66,6 +70,7 @@ func (h *ClassesHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// POST para generar un codigo de ingreso nuevo
 func (h *ClassesHandler) RegenerateJoinCode(w http.ResponseWriter, r *http.Request) {
 	code, err := h.store.RegenerateJoinCode(auth.UserFrom(r.Context()).ID, r.PathValue("id"))
 	if err != nil {
@@ -75,6 +80,7 @@ func (h *ClassesHandler) RegenerateJoinCode(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]string{"join_code": code})
 }
 
+// DELETE de un estudiante de la clase
 func (h *ClassesHandler) RemoveStudent(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFrom(r.Context())
 	if err := h.store.RemoveStudent(user.ID, r.PathValue("id"), r.PathValue("student")); err != nil {
@@ -85,20 +91,22 @@ func (h *ClassesHandler) RemoveStudent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// POST para generar un codigo de restablecimiento de contraseña
 func (h *ClassesHandler) IssueResetCode(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFrom(r.Context())
-	code, expires, err := h.store.IssueResetCode(user.ID, r.PathValue("id"), r.PathValue("student"))
+	code, expires, err := h.store.IssueResetCode(user.ID, r.PathValue("id"), r.PathValue("student")) // codigo y vencimiento
 	if err != nil {
 		writeStoreErr(w, err, "generar el código")
 		return
 	}
 	slog.Info("reset code issued", "user_id", user.ID, "group_id", r.PathValue("id"), "student_id", r.PathValue("student"))
-	writeJSON(w, http.StatusOK, map[string]any{"code": code, "expires_at": expires})
+	writeJSON(w, http.StatusOK, map[string]any{"code": code, "expires_at": expires}) // el profesor ve el codigo una sola vez
 }
 
+// POST para cerrar el periodo de una materia
 func (h *ClassesHandler) CloseCourse(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFrom(r.Context())
-	purge, err := h.store.CloseCourse(user.ID, r.PathValue("id"))
+	purge, err := h.store.CloseCourse(user.ID, r.PathValue("id")) // cierra y calcula la fecha de borrado
 	if err != nil {
 		writeStoreErr(w, err, "cerrar el periodo")
 		return
@@ -107,6 +115,7 @@ func (h *ClassesHandler) CloseCourse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"purge_at": purge})
 }
 
+// POST para reabrir una materia cerrada
 func (h *ClassesHandler) ReopenCourse(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFrom(r.Context())
 	if err := h.store.ReopenCourse(user.ID, r.PathValue("id")); err != nil {
@@ -117,6 +126,7 @@ func (h *ClassesHandler) ReopenCourse(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// POST para asignar un monitor a la clase por email
 func (h *ClassesHandler) AddMonitor(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email string `json:"email"`
@@ -124,13 +134,13 @@ func (h *ClassesHandler) AddMonitor(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	email := strings.TrimSpace(req.Email)
-	if email == "" || len(email) > 254 {
+	email := strings.TrimSpace(req.Email) // quita espacios
+	if email == "" || len(email) > 254 { // vacio o mas largo que un email valido
 		writeJSON(w, http.StatusBadRequest, model.ErrorResponse{Error: "escribe el email del monitor"})
 		return
 	}
-	m, err := h.store.AddMonitor(auth.UserFrom(r.Context()).ID, r.PathValue("id"), email)
-	if errors.Is(err, auth.ErrMonitorNotFound) {
+	m, err := h.store.AddMonitor(auth.UserFrom(r.Context()).ID, r.PathValue("id"), email) // asigna el monitor
+	if errors.Is(err, auth.ErrMonitorNotFound) { // no hay cuenta de monitor con ese email
 		writeJSON(w, http.StatusNotFound, model.ErrorResponse{Error: err.Error() + "; pídele que se registre como monitor"})
 		return
 	}
@@ -141,6 +151,7 @@ func (h *ClassesHandler) AddMonitor(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, m)
 }
 
+// DELETE de un monitor de la clase
 func (h *ClassesHandler) RemoveMonitor(w http.ResponseWriter, r *http.Request) {
 	if err := h.store.RemoveMonitor(auth.UserFrom(r.Context()).ID, r.PathValue("id"), r.PathValue("monitor")); err != nil {
 		writeStoreErr(w, err, "quitar al monitor")

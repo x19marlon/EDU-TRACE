@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// tabla de usuarios con el rol monitor, para bases creadas antes de que existiera
 const usersWithMonitorSQL = `CREATE TABLE users_new (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -19,6 +20,7 @@ const usersWithMonitorSQL = `CREATE TABLE users_new (
   last_active_at TEXT
 )`
 
+// columnas que se agregaron despues de la primera version, se crean si faltan
 var addedColumns = []struct{ table, column, ddl string }{
 	{"users", "recovery_hash", `ALTER TABLE users ADD COLUMN recovery_hash TEXT NOT NULL DEFAULT ''`},
 	{"assignments", "allow_late", `ALTER TABLE assignments ADD COLUMN allow_late INTEGER NOT NULL DEFAULT 1`},
@@ -47,21 +49,23 @@ var addedColumns = []struct{ table, column, ddl string }{
 	{"ai_requests", "prompt_version", `ALTER TABLE ai_requests ADD COLUMN prompt_version TEXT NOT NULL DEFAULT ''`},
 }
 
+// actualiza una base vieja al esquema actual sin perder datos
 func (s *Store) upgradeSchema() error {
-	if err := s.upgradeUsersRole(); err != nil {
+	if err := s.upgradeUsersRole(); err != nil { // permite el rol monitor
 		return err
 	}
-	for _, c := range addedColumns {
+	for _, c := range addedColumns { // revisa cada columna nueva
 		var n int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil { // busca la columna en la tabla
 			return err
 		}
-		if n == 0 {
+		if n == 0 { // no existe, se agrega
 			if _, err := s.db.Exec(c.ddl); err != nil {
 				return fmt.Errorf("columna %s.%s: %w", c.table, c.column, err)
 			}
 		}
 	}
+	// pone en la cola las entregas oficiales que aun no tienen propuesta
 	if _, err := s.db.Exec(`INSERT INTO ai_jobs (submission_id, status, enqueued_at)
 		SELECT s.id, 'pendiente', s.created_at FROM submissions s
 		LEFT JOIN reviews r ON r.submission_id = s.id
@@ -72,30 +76,31 @@ func (s *Store) upgradeSchema() error {
 	return nil
 }
 
+// recrea la tabla users para aceptar el rol monitor, SQLite no permite cambiar un CHECK
 func (s *Store) upgradeUsersRole() error {
 	var ddl string
-	if err := s.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'`).Scan(&ddl); err != nil {
+	if err := s.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'`).Scan(&ddl); err != nil { // definicion actual de la tabla
 		return err
 	}
-	if strings.Contains(ddl, "'monitor'") {
+	if strings.Contains(ddl, "'monitor'") { // ya acepta monitores
 		return nil
 	}
 	ctx := context.Background()
-	conn, err := s.db.Conn(ctx)
+	conn, err := s.db.Conn(ctx) // conexion unica para que el PRAGMA aplique a la transaccion
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil { // desactiva las claves foraneas mientras se recrea la tabla
 		return err
 	}
-	defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
+	defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`) // las vuelve a activar al terminar
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, stmt := range []string{
+	for _, stmt := range []string{ // crear tabla nueva, copiar, borrar la vieja y renombrar
 		usersWithMonitorSQL,
 		`INSERT INTO users_new (id, name, email, role, password_hash, created_at, compiles, feedbacks, last_active_at)
 			SELECT id, name, email, role, password_hash, created_at, compiles, feedbacks, last_active_at FROM users`,
@@ -106,11 +111,11 @@ func (s *Store) upgradeUsersRole() error {
 			return fmt.Errorf("tabla users: %w", err)
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`) // revisa que no queden referencias rotas
 	if err != nil {
 		return err
 	}
-	broken := rows.Next()
+	broken := rows.Next() // si hay alguna fila hay referencias rotas
 	rows.Close()
 	if broken {
 		return errors.New("tabla users: referencias rotas")

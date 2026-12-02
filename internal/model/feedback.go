@@ -9,24 +9,24 @@ type FeedbackRequest struct {
 	AssignmentID string `json:"assignment_id"` // taller elegido (opcional): su enunciado da contexto a la IA
 	GroupID string `json:"group_id,omitempty"` // clase elegida: su curso elige los documentos de la materia
 	Course string `json:"-"` // nombre del curso, resuelto por el servidor
-	Code string `json:"code"`
-	Compiled bool `json:"compiled"`
-	Success bool `json:"success"`
-	CompilerOutput string `json:"compiler_output"`
-	Stdin string `json:"stdin"`
-	ProgramOutput string `json:"program_output"`
-	ExitCode int `json:"exit_code"`
-	RunError string `json:"run_error"`
-	Tests []TestResult `json:"tests,omitempty"`
-	ExerciseID string `json:"exercise_id,omitempty"`
-	Level int `json:"level,omitempty"`
-	Previous []string `json:"previous,omitempty"`
+	Code string `json:"code"` // codigo del estudiante
+	Compiled bool `json:"compiled"` // el codigo se compilo tal como esta
+	Success bool `json:"success"` // la compilacion funciono
+	CompilerOutput string `json:"compiler_output"` // mensajes de g++
+	Stdin string `json:"stdin"` // entrada que se le dio al programa
+	ProgramOutput string `json:"program_output"` // lo que imprimio el programa
+	ExitCode int `json:"exit_code"` // codigo de salida del programa
+	RunError string `json:"run_error"` // error al ejecutar
+	Tests []TestResult `json:"tests,omitempty"` // resultados de los casos de prueba
+	ExerciseID string `json:"exercise_id,omitempty"` // ejercicio de practica si aplica
+	Level int `json:"level,omitempty"` // nivel de la pista pedida
+	Previous []string `json:"previous,omitempty"` // pistas que ya se le dieron
 }
 
 // FeedbackResult holds the AI-generated pedagogical feedback.
 type FeedbackResult struct {
-	Feedback string `json:"feedback"`
-	Model string `json:"model"`
-	TimeMs int64 `json:"time_ms"`
-	Error string `json:"error,omitempty"`
+	Feedback string `json:"feedback"` // texto de la retroalimentacion
+	Model string `json:"model"` // modelo que la genero
+	TimeMs int64 `json:"time_ms"` // cuanto tardo en milisegundos
+	Error string `json:"error,omitempty"` // error si fallo
 }

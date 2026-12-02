@@ -18,58 +18,66 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// nombres de archivos y carpetas que se usan en los respaldos
 const (
-	dbName = "edutrace.db"
-	filesDir = "assignments"
-	prefix = "edutrace-"
-	suffix = ".tar.gz"
-	encrypted = ".age"
+	dbName = "edutrace.db" // base de datos que se respalda
+	filesDir = "assignments" // carpeta de los adjuntos de los talleres
+	prefix = "edutrace-" // inicio del nombre de cada respaldo
+	suffix = ".tar.gz" // respaldo comprimido
+	encrypted = ".age" // extension extra si esta cifrado
 )
 
+// error cuando el respaldo esta cifrado y no se dio la clave privada
 var ErrNeedIdentity = errors.New("el respaldo está cifrado: indica la clave privada con -identidad o BACKUP_IDENTITY")
 
+// convierte el texto de BACKUP_RECIPIENT en claves publicas, acepta varias separadas por coma
 func ParseRecipients(text string) ([]age.Recipient, error) {
-	text = strings.TrimSpace(strings.ReplaceAll(text, ",", "\n"))
-	if text == "" {
+	text = strings.TrimSpace(strings.ReplaceAll(text, ",", "\n")) // una clave por linea
+	if text == "" { // sin claves el respaldo queda sin cifrar
 		return nil, nil
 	}
 	return age.ParseRecipients(strings.NewReader(text))
 }
 
+// lee las claves privadas desde un archivo
 func LoadIdentities(path string) ([]age.Identity, error) {
-	if path == "" {
+	if path == "" { // no se indico archivo
 		return nil, nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer f.Close() // cierra el archivo al terminar
 	return age.ParseIdentities(f)
 }
 
+// indica si el respaldo esta cifrado por su extension
 func Encrypted(path string) bool { return strings.HasSuffix(path, suffix+encrypted) }
 
+// lector que descifra y al cerrarse cierra el archivo original
 type archiveReader struct {
-	io.Reader
-	file *os.File
+	io.Reader // contenido descifrado
+	file *os.File // archivo cifrado en disco
 }
 
+// cierra el archivo original
 func (a archiveReader) Close() error { return a.file.Close() }
 
+// abre un respaldo y lo descifra si hace falta
 func openArchive(path string, ids []age.Identity) (io.ReadCloser, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	if !Encrypted(path) {
+	if !Encrypted(path) { // sin cifrar se lee directo
 		return f, nil
 	}
-	if len(ids) == 0 {
+	if len(ids) == 0 { // cifrado pero sin clave privada
 		f.Close()
 		return nil, ErrNeedIdentity
 	}
-	r, err := age.Decrypt(f, ids...)
+	r, err := age.Decrypt(f, ids...) // lector que descifra mientras lee
 	if err != nil {
 		f.Close()
 		return nil, fmt.Errorf("descifrar: %w", err)
@@ -77,73 +85,79 @@ func openArchive(path string, ids []age.Identity) (io.ReadCloser, error) {
 	return archiveReader{Reader: r, file: f}, nil
 }
 
+// cifra un archivo con las claves publicas y lo guarda en dst
 func encryptFile(src, dst string, recipients []age.Recipient) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) // archivo sin cifrar
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // archivo nuevo, falla si ya existe, solo el dueño lo lee
 	if err != nil {
 		return err
 	}
-	w, err := age.Encrypt(out, recipients...)
+	w, err := age.Encrypt(out, recipients...) // escritor que cifra
 	if err == nil {
-		_, err = io.Copy(w, in)
-		if cerr := w.Close(); err == nil {
+		_, err = io.Copy(w, in) // copia cifrando
+		if cerr := w.Close(); err == nil { // termina el cifrado
 			err = cerr
 		}
 	}
-	if cerr := out.Close(); err == nil {
+	if cerr := out.Close(); err == nil { // conserva el primer error que haya ocurrido
 		err = cerr
 	}
 	return err
 }
 
+// resumen de lo que contiene un respaldo
 type Summary struct {
-	Users int
-	Courses int
-	Submissions int
-	Files int
-	MissingFiles int
+	Users int // usuarios en la base
+	Courses int // materias
+	Submissions int // entregas
+	Files int // adjuntos registrados
+	MissingFiles int // adjuntos registrados que no estan en disco
 }
 
+// texto del resumen para la consola
 func (s Summary) String() string {
 	return fmt.Sprintf("%d usuarios, %d materias, %d entregas, %d archivos de talleres", s.Users, s.Courses, s.Submissions, s.Files)
 }
 
+// crea un respaldo de la base y los adjuntos, lo verifica y si hay claves lo cifra
 func Create(dataDir, destDir string, now time.Time, recipients []age.Recipient) (string, Summary, error) {
-	if _, err := os.Stat(filepath.Join(dataDir, dbName)); err != nil {
+	if _, err := os.Stat(filepath.Join(dataDir, dbName)); err != nil { // revisa que exista la base
 		return "", Summary{}, fmt.Errorf("no encuentro la base: %w", err)
 	}
-	if err := os.MkdirAll(destDir, 0o700); err != nil {
+	if err := os.MkdirAll(destDir, 0o700); err != nil { // crea la carpeta de respaldos
 		return "", Summary{}, err
 	}
-	work, err := os.MkdirTemp(destDir, ".respaldo-")
+	work, err := os.MkdirTemp(destDir, ".respaldo-") // carpeta temporal de trabajo
 	if err != nil {
 		return "", Summary{}, err
 	}
-	defer os.RemoveAll(work)
+	defer os.RemoveAll(work) // borra la carpeta temporal al terminar
+	// copia consistente de la base aunque el servidor este escribiendo
 	snapshot := filepath.Join(work, dbName)
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, dbName)+"?mode=ro&_pragma=busy_timeout(10000)")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, dbName)+"?mode=ro&_pragma=busy_timeout(10000)") // abre en solo lectura
 	if err != nil {
 		return "", Summary{}, err
 	}
-	_, err = db.Exec(`VACUUM INTO ?`, snapshot)
+	_, err = db.Exec(`VACUUM INTO ?`, snapshot) // SQLite copia la base completa a otro archivo
 	db.Close()
 	if err != nil {
 		return "", Summary{}, fmt.Errorf("copiar la base: %w", err)
 	}
-	name := filepath.Join(destDir, prefix+now.Format("20060102-150405")+suffix)
+	// empaquetado y verificacion
+	name := filepath.Join(destDir, prefix+now.Format("20060102-150405")+suffix) // nombre con fecha y hora
 	tmp := filepath.Join(work, "respaldo"+suffix)
-	if err := writeArchive(tmp, snapshot, filepath.Join(dataDir, filesDir)); err != nil {
+	if err := writeArchive(tmp, snapshot, filepath.Join(dataDir, filesDir)); err != nil { // comprime base y adjuntos
 		return "", Summary{}, err
 	}
-	summary, err := Verify(tmp, nil)
+	summary, err := Verify(tmp, nil) // extrae y revisa antes de darlo por bueno
 	if err != nil {
 		return "", Summary{}, fmt.Errorf("el respaldo no pasó la verificación: %w", err)
 	}
-	if len(recipients) > 0 {
+	if len(recipients) > 0 { // hay clave publica, se cifra
 		name += encrypted
 		sealed := filepath.Join(work, "respaldo"+suffix+encrypted)
 		if err := encryptFile(tmp, sealed, recipients); err != nil {
@@ -151,36 +165,37 @@ func Create(dataDir, destDir string, now time.Time, recipients []age.Recipient) 
 		}
 		tmp = sealed
 	}
-	if err := os.Rename(tmp, name); err != nil {
+	if err := os.Rename(tmp, name); err != nil { // mueve el respaldo terminado a su lugar final
 		return "", Summary{}, err
 	}
 	return name, summary, nil
 }
 
+// escribe un tar.gz con la copia de la base y la carpeta de adjuntos
 func writeArchive(path, snapshot, files string) error {
 	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	gz := gzip.NewWriter(out)
-	tw := tar.NewWriter(gz)
-	err = addFile(tw, snapshot, dbName)
+	gz := gzip.NewWriter(out) // compresion
+	tw := tar.NewWriter(gz) // empaquetado
+	err = addFile(tw, snapshot, dbName) // primero la base
 	if err == nil {
-		err = filepath.WalkDir(files, func(p string, d fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) && p == files {
+		err = filepath.WalkDir(files, func(p string, d fs.DirEntry, err error) error { // recorre los adjuntos
+			if errors.Is(err, fs.ErrNotExist) && p == files { // todavia no hay adjuntos
 				return filepath.SkipDir
 			}
-			if err != nil || !d.Type().IsRegular() {
+			if err != nil || !d.Type().IsRegular() { // salta carpetas y enlaces
 				return err
 			}
-			rel, err := filepath.Rel(filepath.Dir(files), p)
+			rel, err := filepath.Rel(filepath.Dir(files), p) // ruta relativa dentro del respaldo
 			if err != nil {
 				return err
 			}
 			return addFile(tw, p, filepath.ToSlash(rel))
 		})
 	}
-	for _, c := range []io.Closer{tw, gz, out} {
+	for _, c := range []io.Closer{tw, gz, out} { // cierra en orden tar, gzip y archivo
 		if cerr := c.Close(); err == nil {
 			err = cerr
 		}
@@ -188,44 +203,47 @@ func writeArchive(path, snapshot, files string) error {
 	return err
 }
 
+// agrega un archivo al tar con el nombre indicado
 func addFile(tw *tar.Writer, path, name string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	st, err := f.Stat()
+	st, err := f.Stat() // tamaño y fecha del archivo
 	if err != nil {
 		return err
 	}
-	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: st.Size(), ModTime: st.ModTime(), Typeflag: tar.TypeReg}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: st.Size(), ModTime: st.ModTime(), Typeflag: tar.TypeReg}); err != nil { // encabezado del archivo en el tar
 		return err
 	}
-	_, err = io.Copy(tw, f)
+	_, err = io.Copy(tw, f) // contenido del archivo
 	return err
 }
 
+// valida que una ruta del respaldo no salga de la carpeta destino y sea un archivo esperado
 func safeName(name string) (string, error) {
-	clean := filepath.Clean(filepath.FromSlash(name))
-	if name == "" || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+	clean := filepath.Clean(filepath.FromSlash(name)) // ruta normalizada
+	if name == "" || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) { // evita rutas absolutas o con .. para escribir fuera
 		return "", fmt.Errorf("ruta no permitida en el respaldo: %q", name)
 	}
-	if clean != dbName && !strings.HasPrefix(clean, filesDir+string(filepath.Separator)) {
+	if clean != dbName && !strings.HasPrefix(clean, filesDir+string(filepath.Separator)) { // solo la base y los adjuntos
 		return "", fmt.Errorf("archivo inesperado en el respaldo: %q", name)
 	}
 	return clean, nil
 }
 
+// extrae un respaldo en una carpeta nueva
 func Extract(archive, dir string, ids []age.Identity) error {
-	if _, err := os.Stat(dir); err == nil {
+	if _, err := os.Stat(dir); err == nil { // no se sobrescribe una carpeta existente
 		return fmt.Errorf("%s ya existe: elige una carpeta nueva", dir)
 	}
-	in, err := openArchive(archive, ids)
+	in, err := openArchive(archive, ids) // abre y descifra
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	gz, err := gzip.NewReader(in)
+	gz, err := gzip.NewReader(in) // descomprime
 	if err != nil {
 		return err
 	}
@@ -233,23 +251,23 @@ func Extract(archive, dir string, ids []age.Identity) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tr := tar.NewReader(gz)
+	tr := tar.NewReader(gz) // lee los archivos del tar
 	for {
-		h, err := tr.Next()
-		if err == io.EOF {
+		h, err := tr.Next() // siguiente archivo
+		if err == io.EOF { // ya no hay mas archivos
 			break
 		}
 		if err != nil {
 			return err
 		}
-		if h.Typeflag != tar.TypeReg {
+		if h.Typeflag != tar.TypeReg { // rechaza enlaces y archivos especiales
 			return fmt.Errorf("el respaldo solo debe tener archivos normales: %q", h.Name)
 		}
-		name, err := safeName(h.Name)
+		name, err := safeName(h.Name) // valida la ruta
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dir, name)
+		target := filepath.Join(dir, name) // ruta final del archivo
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return err
 		}
@@ -257,7 +275,7 @@ func Extract(archive, dir string, ids []age.Identity) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(out, tr)
+		_, err = io.Copy(out, tr) // escribe el contenido
 		if cerr := out.Close(); err == nil {
 			err = cerr
 		}
@@ -265,31 +283,32 @@ func Extract(archive, dir string, ids []age.Identity) error {
 			return err
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, dbName)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, dbName)); err != nil { // el respaldo debe traer la base
 		return fmt.Errorf("el respaldo no tiene la base de datos: %w", err)
 	}
 	return nil
 }
 
+// revisa la integridad de la base de una carpeta y cuenta lo que contiene
 func Inspect(dataDir string) (Summary, error) {
 	var s Summary
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, dbName)+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, dbName)+"?mode=ro") // abre en solo lectura
 	if err != nil {
 		return s, err
 	}
 	defer db.Close()
 	var check string
-	if err := db.QueryRow(`PRAGMA integrity_check`).Scan(&check); err != nil {
+	if err := db.QueryRow(`PRAGMA integrity_check`).Scan(&check); err != nil { // SQLite revisa que la base no este dañada
 		return s, fmt.Errorf("revisar la base: %w", err)
 	}
 	if check != "ok" {
 		return s, fmt.Errorf("la base está dañada: %s", check)
 	}
 	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM courses), (SELECT COUNT(*) FROM submissions)`).
-		Scan(&s.Users, &s.Courses, &s.Submissions); err != nil {
+		Scan(&s.Users, &s.Courses, &s.Submissions); err != nil { // cuenta usuarios, materias y entregas
 		return s, err
 	}
-	rows, err := db.Query(`SELECT assignment_id, id FROM assignment_files`)
+	rows, err := db.Query(`SELECT assignment_id, id FROM assignment_files`) // adjuntos registrados en la base
 	if err != nil {
 		return s, err
 	}
@@ -300,30 +319,32 @@ func Inspect(dataDir string) (Summary, error) {
 			return s, err
 		}
 		s.Files++
-		if _, err := os.Stat(filepath.Join(dataDir, filesDir, assignment, id)); err != nil {
+		if _, err := os.Stat(filepath.Join(dataDir, filesDir, assignment, id)); err != nil { // el adjunto no esta en disco
 			s.MissingFiles++
 		}
 	}
 	return s, rows.Err()
 }
 
+// extrae un respaldo en una carpeta temporal y revisa que este completo
 func Verify(archive string, ids []age.Identity) (Summary, error) {
-	work, err := os.MkdirTemp("", "edutrace-verificar-")
+	work, err := os.MkdirTemp("", "edutrace-verificar-") // carpeta temporal
 	if err != nil {
 		return Summary{}, err
 	}
-	defer os.RemoveAll(work)
+	defer os.RemoveAll(work) // se borra al terminar
 	dir := filepath.Join(work, "datos")
 	if err := Extract(archive, dir, ids); err != nil {
 		return Summary{}, err
 	}
-	s, err := Inspect(dir)
-	if err == nil && s.MissingFiles > 0 {
+	s, err := Inspect(dir) // revisa la base extraida
+	if err == nil && s.MissingFiles > 0 { // faltan adjuntos
 		err = fmt.Errorf("faltan %d de %d archivos de talleres", s.MissingFiles, s.Files)
 	}
 	return s, err
 }
 
+// lista los respaldos de una carpeta ordenados del mas antiguo al mas reciente
 func List(destDir string) ([]string, error) {
 	entries, err := os.ReadDir(destDir)
 	if err != nil {
@@ -331,20 +352,21 @@ func List(destDir string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), prefix) && (strings.HasSuffix(e.Name(), suffix) || strings.HasSuffix(e.Name(), suffix+encrypted)) {
+		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), prefix) && (strings.HasSuffix(e.Name(), suffix) || strings.HasSuffix(e.Name(), suffix+encrypted)) { // solo archivos con nombre de respaldo
 			out = append(out, filepath.Join(destDir, e.Name()))
 		}
 	}
-	sort.Strings(out)
+	sort.Strings(out) // el nombre lleva la fecha, asi que ordenar por nombre ordena por fecha
 	return out, nil
 }
 
+// borra los respaldos mas antiguos y deja solo los ultimos keep
 func Prune(destDir string, keep int) ([]string, error) {
 	all, err := List(destDir)
-	if err != nil || keep <= 0 || len(all) <= keep {
+	if err != nil || keep <= 0 || len(all) <= keep { // nada que borrar
 		return nil, err
 	}
-	old := all[:len(all)-keep]
+	old := all[:len(all)-keep] // los mas antiguos
 	for _, p := range old {
 		if err := os.Remove(p); err != nil {
 			return nil, err

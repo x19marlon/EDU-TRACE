@@ -4,19 +4,20 @@ import "time"
 
 // GroupExampleIDs devuelve los ejemplos de sintaxis que el docente activó en su clase.
 func (s *Store) GroupExampleIDs(teacherID, groupID string) ([]string, error) {
-	if _, err := s.ownedGroup(s.db, teacherID, groupID); err != nil {
+	if _, err := s.ownedGroup(s.db, teacherID, groupID); err != nil { // la clase debe ser del profesor
 		return nil, err
 	}
 	return s.groupExampleIDs(groupID)
 }
 
+// ids de los ejemplos activos de una clase
 func (s *Store) groupExampleIDs(groupID string) ([]string, error) {
 	rows, err := s.db.Query(`SELECT example_id FROM group_examples WHERE group_id = ?`, groupID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	ids := []string{}
+	ids := []string{} // lista vacia en vez de nil
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
@@ -35,14 +36,14 @@ func (s *Store) SetGroupExamples(teacherID, groupID string, ids []string, enable
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := s.ownedGroup(tx, teacherID, groupID); err != nil {
+	if _, err := s.ownedGroup(tx, teacherID, groupID); err != nil { // la clase debe ser del profesor
 		return err
 	}
-	now := fmtTime(time.Now())
+	now := fmtTime(time.Now()) // fecha en que se agrega
 	for _, id := range ids {
-		if enabled {
-			_, err = tx.Exec(`INSERT OR IGNORE INTO group_examples (group_id, example_id, added_at) VALUES (?, ?, ?)`, groupID, id, now)
-		} else {
+		if enabled { // activar
+			_, err = tx.Exec(`INSERT OR IGNORE INTO group_examples (group_id, example_id, added_at) VALUES (?, ?, ?)`, groupID, id, now) // si ya estaba no pasa nada
+		} else { // desactivar
 			_, err = tx.Exec(`DELETE FROM group_examples WHERE group_id = ? AND example_id = ?`, groupID, id)
 		}
 		if err != nil {
@@ -54,10 +55,10 @@ func (s *Store) SetGroupExamples(teacherID, groupID string, ids []string, enable
 
 // LearnerGroupExamples son los ejemplos que el docente dejó en una clase del estudiante.
 type LearnerGroupExamples struct {
-	ID         string
-	Name       string
-	CourseName string
-	ExampleIDs []string
+	ID         string // id de la clase
+	Name       string // nombre de la clase
+	CourseName string // nombre de la materia
+	ExampleIDs []string // ejemplos activos
 }
 
 // LearnerExamples devuelve las clases del estudiante, o las que acompaña como monitor,
@@ -71,11 +72,11 @@ func (s *Store) LearnerExamples(learnerID string) ([]LearnerGroupExamples, error
 	if err != nil {
 		return nil, err
 	}
-	out := []LearnerGroupExamples{}
+	out := []LearnerGroupExamples{} // clases encontradas
 	for rows.Next() {
 		var g LearnerGroupExamples
 		if err := rows.Scan(&g.ID, &g.Name, &g.CourseName); err != nil {
-			rows.Close()
+			rows.Close() // cierra la consulta antes de hacer otras
 			return nil, err
 		}
 		out = append(out, g)
@@ -84,7 +85,7 @@ func (s *Store) LearnerExamples(learnerID string) ([]LearnerGroupExamples, error
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for i := range out {
+	for i := range out { // agrega los ejemplos de cada clase
 		if out[i].ExampleIDs, err = s.groupExampleIDs(out[i].ID); err != nil {
 			return nil, err
 		}

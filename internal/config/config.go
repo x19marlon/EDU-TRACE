@@ -10,63 +10,63 @@ import (
 
 // Config holds all application configuration.
 type Config struct {
-	Host string
-	Port string
-	GppPath string
+	Host string // direccion IP donde escucha el backend
+	Port string // puerto del backend
+	GppPath string // ruta del compilador g++
 	Sandbox string // "bwrap" (aislamiento real) o "none" (solo desarrollo)
-	DataDir string
-	SessionTTL time.Duration
+	DataDir string // carpeta de la base de datos y los adjuntos
+	SessionTTL time.Duration // cuanto dura una sesion iniciada
 	TeacherCode string // código para registrar cuentas docentes; vacío = deshabilitado
-	CookieSecure bool
-	CompileTimeout time.Duration
-	RunTimeout time.Duration
-	MaxOutputSize int
-	MaxSandboxes int
-	OllamaBaseURL string
-	OllamaModel string
-	OllamaTimeout int
-	OllamaContextSize int
+	CookieSecure bool // la cookie solo viaja por https
+	CompileTimeout time.Duration // tiempo maximo de compilacion
+	RunTimeout time.Duration // tiempo maximo de ejecucion del programa
+	MaxOutputSize int // tamaño maximo de la salida en bytes
+	MaxSandboxes int // programas que compilan o corren a la vez
+	OllamaBaseURL string // direccion del servidor de Ollama
+	OllamaModel string // modelo de IA que se usa
+	OllamaTimeout int // segundos maximos por respuesta de la IA
+	OllamaContextSize int // tamaño del contexto del modelo en tokens
 	OllamaThink string // "auto" (según el modelo), "true" o "false": razonamiento antes de responder
 	OllamaKeepAlive string // cuánto tiempo mantiene Ollama el modelo cargado en la GPU
-	AllowedOrigins string
-	TrustProxy bool
-	AIRequestsPerHour int
-	RetentionDays int
-	PublicURL string
-	SMTPHost string
-	SMTPPort int
-	SMTPUser string
-	SMTPPassword string
-	SMTPFrom string
-	DiskMinFreePercent int
+	AllowedOrigins string // origenes del frontend permitidos por CORS
+	TrustProxy bool // confiar en la IP que manda Caddy
+	AIRequestsPerHour int // pedidos a la IA por estudiante y por hora
+	RetentionDays int // dias que se guardan los datos de un periodo cerrado
+	PublicURL string // direccion publica para los enlaces de los correos
+	SMTPHost string // servidor de correo
+	SMTPPort int // puerto del servidor de correo
+	SMTPUser string // usuario del correo
+	SMTPPassword string // contraseña del correo
+	SMTPFrom string // remitente de los avisos
+	DiskMinFreePercent int // porcentaje minimo de disco libre antes de avisar
 }
 
 // Load reads configuration from environment variables with defaults.
 func Load() *Config {
 	return &Config{
-		Host: envOrDefault("HOST", "127.0.0.1"),
+		Host: envOrDefault("HOST", "127.0.0.1"), // solo escucha en la maquina local por defecto
 		Port: envOrDefault("PORT", "8080"),
 		GppPath: envOrDefault("GPP_PATH", "g++"),
-		Sandbox: envOrDefault("SANDBOX", "bwrap"),
+		Sandbox: envOrDefault("SANDBOX", "bwrap"), // aislamiento activado por defecto
 		DataDir: envOrDefault("DATA_DIR", "data"),
-		SessionTTL: time.Duration(intOrDefault("SESSION_TTL_HOURS", 72)) * time.Hour,
+		SessionTTL: time.Duration(intOrDefault("SESSION_TTL_HOURS", 72)) * time.Hour, // 3 dias de sesion
 		TeacherCode: os.Getenv("TEACHER_CODE"),
 		CookieSecure: os.Getenv("COOKIE_SECURE") == "true",
 		CompileTimeout: durationOrDefault("COMPILE_TIMEOUT_SECS", 10*time.Second),
 		RunTimeout: durationOrDefault("RUN_TIMEOUT_SECS", 5*time.Second),
-		MaxOutputSize: intOrDefault("MAX_OUTPUT_SIZE", 10240),
-		MaxSandboxes: intOrDefault("MAX_SANDBOXES", runtime.NumCPU()),
+		MaxOutputSize: intOrDefault("MAX_OUTPUT_SIZE", 10240), // 10 KB de salida
+		MaxSandboxes: intOrDefault("MAX_SANDBOXES", runtime.NumCPU()), // uno por nucleo de la CPU
 		OllamaBaseURL: envOrDefault("OLLAMA_BASE_URL", "http://localhost:11434"),
 		OllamaModel: envOrDefault("OLLAMA_MODEL", "llama3.1:8b"),
-		OllamaTimeout: intOrDefault("OLLAMA_TIMEOUT", 180),
+		OllamaTimeout: intOrDefault("OLLAMA_TIMEOUT", 180), // 3 minutos por respuesta
 		OllamaContextSize: intOrDefault("OLLAMA_CONTEXT_SIZE", 6144),
 		OllamaThink: envOrDefault("OLLAMA_THINK", "auto"),
 		OllamaKeepAlive: envOrDefault("OLLAMA_KEEP_ALIVE", "30m"),
 		AllowedOrigins: envOrDefault("ALLOWED_ORIGINS", "http://localhost:3000"),
 		TrustProxy: os.Getenv("TRUST_PROXY") == "true",
 		AIRequestsPerHour: intOrDefault("AI_REQUESTS_PER_HOUR", 20),
-		RetentionDays: intOrDefault("RETENTION_DAYS", 180),
-		PublicURL: strings.TrimRight(envOrDefault("PUBLIC_URL", firstOrigin(os.Getenv("ALLOWED_ORIGINS"))), "/"),
+		RetentionDays: intOrDefault("RETENTION_DAYS", 180), // 6 meses de conservacion
+		PublicURL: strings.TrimRight(envOrDefault("PUBLIC_URL", firstOrigin(os.Getenv("ALLOWED_ORIGINS"))), "/"), // sin barra final, si falta usa el primer origen permitido
 		SMTPHost: os.Getenv("SMTP_HOST"),
 		SMTPPort: intOrDefault("SMTP_PORT", 587),
 		SMTPUser: os.Getenv("SMTP_USER"),
@@ -76,14 +76,16 @@ func Load() *Config {
 	}
 }
 
+// devuelve el primer origen de la lista separada por comas
 func firstOrigin(origins string) string {
-	first, _, _ := strings.Cut(origins, ",")
-	if first = strings.TrimSpace(first); first != "" {
+	first, _, _ := strings.Cut(origins, ",") // corta en la primera coma
+	if first = strings.TrimSpace(first); first != "" { // quita espacios y revisa que no quede vacio
 		return first
 	}
-	return "http://localhost:3000"
+	return "http://localhost:3000" // frontend local por defecto
 }
 
+// lee una variable de entorno de texto y si esta vacia usa el valor por defecto
 func envOrDefault(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -91,19 +93,21 @@ func envOrDefault(key, fallback string) string {
 	return fallback
 }
 
+// lee una variable de entorno numerica y si no es un numero usa el valor por defecto
 func intOrDefault(key string, fallback int) int {
 	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
+		if n, err := strconv.Atoi(v); err == nil { // convierte el texto a entero
 			return n
 		}
 	}
 	return fallback
 }
 
+// lee una variable de entorno en segundos y la convierte en duracion
 func durationOrDefault(key string, fallback time.Duration) time.Duration {
 	if v := os.Getenv(key); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			return time.Duration(n) * time.Second
+			return time.Duration(n) * time.Second // segundos a duracion de Go
 		}
 	}
 	return fallback

@@ -9,6 +9,7 @@ import (
 	"github.com/marlon/edu-trace/internal/model"
 )
 
+// instrucciones para el modelo en el chat, %s se reemplaza por los criterios del curso
 const systemPromptChat = `Eres el tutor pedagógico inteligente de EduTrace para el curso universitario Introducción a la Programación en C++.
 Tu propósito es guiar al estudiante mediante preguntas orientadoras, pistas conceptuales y analogías claras para que él mismo descubra cómo resolver su duda o problema.
 
@@ -28,31 +29,31 @@ CRITERIOS DEL CURSO:
 // StreamChat envía la conversación del chat al modelo con el contexto del código y enunciado,
 // garantizando la pedagogía orientada a ejemplos.
 func (o *OllamaClient) StreamChat(ctx context.Context, req model.ChatRequest, statement string, onToken func(string)) error {
-	var chatMsgs []chatMessage
+	var chatMsgs []chatMessage // mensajes que se envian al modelo
 
 	// 1. System Prompt
-	sysPrompt := fmt.Sprintf(systemPromptChat, o.courseDocs(req.Course))
+	sysPrompt := fmt.Sprintf(systemPromptChat, o.courseDocs(req.Course)) // agrega los documentos de la materia
 	chatMsgs = append(chatMsgs, chatMessage{
 		Role: "system",
 		Content: sysPrompt,
 	})
 
 	// 2. Context Prompt (Código actual, stdin y enunciado si existen)
-	var ctxBuilder strings.Builder
+	var ctxBuilder strings.Builder // texto con el contexto del editor
 	ctxBuilder.WriteString("CONTEXTO ACTUAL DEL ESTUDIANTE EN EL EDITOR:\n")
-	if strings.TrimSpace(statement) != "" {
+	if strings.TrimSpace(statement) != "" { // enunciado del taller si lo hay
 		ctxBuilder.WriteString("\n--- ENUNCIADO DEL TALLER ---\n" + statement + "\n")
 	}
-	if strings.TrimSpace(req.Code) != "" {
-		codeNumbered := numberLines(req.Code)
-		if len(codeNumbered) > 10000 {
+	if strings.TrimSpace(req.Code) != "" { // codigo actual del estudiante
+		codeNumbered := numberLines(req.Code) // con numeros de linea para que el modelo pueda citarlas
+		if len(codeNumbered) > 10000 { // recorta codigos muy largos
 			codeNumbered = codeNumbered[:10000] + "\n... [código truncado]"
 		}
 		ctxBuilder.WriteString("\n--- CÓDIGO FUENTE ACTUAL DEL ESTUDIANTE (C++) ---\n" + codeNumbered + "\n")
 	}
-	if strings.TrimSpace(req.Stdin) != "" {
+	if strings.TrimSpace(req.Stdin) != "" { // entrada estandar si la hay
 		stdinVal := req.Stdin
-		if len(stdinVal) > maxStdinChars {
+		if len(stdinVal) > maxStdinChars { // recorta entradas muy largas
 			stdinVal = stdinVal[:maxStdinChars] + "..."
 		}
 		ctxBuilder.WriteString("\n--- ENTRADA ESTÁNDAR (STDIN) ACTUAL ---\n" + stdinVal + "\n")
@@ -67,10 +68,10 @@ func (o *OllamaClient) StreamChat(ctx context.Context, req model.ChatRequest, st
 	// 3. Conversation Messages
 	// El filtro compara la respuesta con lo que aportó el estudiante. Los mensajes
 	// "assistant" no cuentan: los envía el navegador y se pueden falsificar.
-	texts := []string{statement}
-	for _, m := range req.Messages {
+	texts := []string{statement} // textos que aporto el estudiante
+	for _, m := range req.Messages { // recorre la conversacion
 		role := m.Role
-		if role != "user" && role != "assistant" {
+		if role != "user" && role != "assistant" { // cualquier otro rol se trata como usuario para que no se haga pasar por system
 			role = "user"
 		}
 		if role == "user" {
@@ -82,10 +83,10 @@ func (o *OllamaClient) StreamChat(ctx context.Context, req model.ChatRequest, st
 		})
 	}
 
-	guard := NewSolutionGuard(onToken, req.Code, texts...)
-	err := o.streamChat(ctx, chatMsgs, guard.Write)
-	guard.Close()
-	if n := guard.Omitted(); n > 0 {
+	guard := NewSolutionGuard(onToken, req.Code, texts...) // filtro anti-solucion
+	err := o.streamChat(ctx, chatMsgs, guard.Write) // envia la conversacion y recibe la respuesta por partes
+	guard.Close() // envia lo pendiente
+	if n := guard.Omitted(); n > 0 { // registra si se oculto codigo
 		slog.Info("filtro anti-solución: código omitido en el chat", "fragmentos", n)
 	}
 	return err
