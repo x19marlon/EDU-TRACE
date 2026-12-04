@@ -5,15 +5,12 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/marlon/edu-trace/internal/ai"
 	"github.com/marlon/edu-trace/internal/auth"
-	"github.com/marlon/edu-trace/internal/compiler"
 	"github.com/marlon/edu-trace/internal/config"
 )
 
 // registra todas las rutas de la API con sus permisos y aplica los middlewares
-func NewRouter(cfg *config.Config, comp *compiler.Compiler, ollama *ai.OllamaClient, store *auth.Store, drafts *DraftQueue, mailOn bool) http.Handler {
+func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.Store, drafts *DraftQueue, mailOn bool) http.Handler {
 	mux := http.NewServeMux() // enrutador de Go con metodo y parametros en la ruta
 	authH := NewAuthHandler(store, cfg) // manejador de cuentas
 	compileFlight := auth.NewSingleFlight() // una compilacion a la vez por usuario

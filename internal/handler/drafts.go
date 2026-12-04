@@ -34,7 +34,7 @@ type DraftQueue struct {
 }
 
 // crea la cola, el canal tiene espacio para una señal
-func NewDraftQueue(store *auth.Store, ollama *ai.OllamaClient, timeout time.Duration) *DraftQueue {
+func NewDraftQueue(store *auth.Store, ollama Assistant, timeout time.Duration) *DraftQueue {
 	return &DraftQueue{store: store, reviews: NewReviewsHandler(store, ollama), timeout: timeout, wake: make(chan struct{}, 1)}
 }
 

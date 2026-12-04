@@ -20,11 +20,11 @@ const maxReviewFeedbackLen = 20000 // caracteres maximos de la retroalimentacion
 // maneja el panel de revision del profesor
 type ReviewsHandler struct {
 	store *auth.Store // base de datos
-	ollama *ai.OllamaClient // nil si Ollama no está disponible
+	ollama Assistant // nil si Ollama no está disponible
 }
 
 // crea el manejador
-func NewReviewsHandler(store *auth.Store, ollama *ai.OllamaClient) *ReviewsHandler {
+func NewReviewsHandler(store *auth.Store, ollama Assistant) *ReviewsHandler {
 	return &ReviewsHandler{store: store, ollama: ollama}
 }
 

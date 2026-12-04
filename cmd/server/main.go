@@ -51,48 +51,47 @@ func main() {
 	comp := compiler.New(cfg) // compilador con su limite de sandboxes simultaneos
 
 	// Initialize Ollama client (non-fatal if unavailable).
-	var ollama *ai.OllamaClient // queda en nil si Ollama no responde
-	ollamaClient, err := ai.NewOllamaClient(cfg) // intenta conectarse al modelo local
-	if err != nil {
+	var assistant handler.Assistant // queda en nil si Ollama no responde
+	if ollamaClient, err := ai.NewOllamaClient(cfg); err != nil {
 		slog.Warn("Ollama not available — feedback disabled", "error", err) // la plataforma sigue funcionando sin IA
 	} else {
-		ollama = ollamaClient // cliente listo para usar
+		assistant = ollamaClient // cliente listo para usar
 	}
 
 	// trabajos en segundo plano
-	drafts := handler.NewDraftQueue(store, ollama, time.Duration(cfg.OllamaTimeout)*time.Second) // cola de propuestas automaticas de la IA
-	workerCtx, stopWorker := context.WithCancel(context.Background()) // contexto para detener los trabajos al apagar
-	defer stopWorker() // detiene los trabajos al salir de main
-	go drafts.Run(workerCtx) // arranca la cola en su propia goroutine
+	drafts := handler.NewDraftQueue(store, assistant, time.Duration(cfg.OllamaTimeout)*time.Second)                                    // cola de propuestas automaticas de la IA
+	workerCtx, stopWorker := context.WithCancel(context.Background())                                                                  // contexto para detener los trabajos al apagar
+	defer stopWorker()                                                                                                                 // detiene los trabajos al salir de main
+	go drafts.Run(workerCtx)                                                                                                           // arranca la cola en su propia goroutine
 	mailCfg := mail.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom} // datos del servidor de correo
-	go handler.NewMailer(store, mailCfg, cfg.PublicURL).Run(workerCtx) // envio periodico de avisos por correo
-	if cfg.RetentionDays > 0 { // solo borra datos si hay plazo de conservacion
+	go handler.NewMailer(store, mailCfg, cfg.PublicURL).Run(workerCtx)                                                                 // envio periodico de avisos por correo
+	if cfg.RetentionDays > 0 {                                                                                                         // solo borra datos si hay plazo de conservacion
 		go purgeLoop(workerCtx, store) // borrado periodico de datos vencidos
 	} else {
 		slog.Warn("RETENTION_DAYS=0: los datos de los periodos cerrados no se borran automáticamente")
 	}
 
-	router := handler.NewRouter(cfg, comp, ollama, store, drafts, mailCfg.Enabled()) // registra todas las rutas y middlewares
+	router := handler.NewRouter(cfg, comp, assistant, store, drafts, mailCfg.Enabled()) // registra todas las rutas y middlewares
 
 	// configuracion del servidor HTTP
 	srv := &http.Server{
-		Addr: net.JoinHostPort(cfg.Host, cfg.Port), // direccion donde escucha
-		Handler: router, // enrutador con todas las rutas
-		ReadTimeout: 15 * time.Second, // tiempo maximo para leer la peticion
-		WriteTimeout: 200 * time.Second, // Long for Ollama responses
-		IdleTimeout: 60 * time.Second, // tiempo que se mantiene viva una conexion sin uso
+		Addr:         net.JoinHostPort(cfg.Host, cfg.Port), // direccion donde escucha
+		Handler:      router,                               // enrutador con todas las rutas
+		ReadTimeout:  15 * time.Second,                     // tiempo maximo para leer la peticion
+		WriteTimeout: 200 * time.Second,                    // Long for Ollama responses
+		IdleTimeout:  60 * time.Second,                     // tiempo que se mantiene viva una conexion sin uso
 	}
 
 	// Graceful shutdown.
 	go func() {
-		sigCh := make(chan os.Signal, 1) // canal para recibir las señales del sistema
+		sigCh := make(chan os.Signal, 1)                      // canal para recibir las señales del sistema
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM) // escucha ctrl+c y la señal de systemd
-		sig := <-sigCh // espera hasta que llegue una señal
+		sig := <-sigCh                                        // espera hasta que llegue una señal
 		slog.Info("shutting down", "signal", sig.String())
 		stopWorker() // detiene la cola, el correo y el borrado
 
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // 10 segundos para terminar las peticiones en curso
-		defer cancel() // liberacion del contexto
+		defer cancel()                                                           // liberacion del contexto
 
 		if err := srv.Shutdown(ctx); err != nil { // cierra el servidor sin cortar peticiones activas
 			slog.Error("shutdown error", "error", err)
@@ -106,7 +105,7 @@ func main() {
 		"g++", cfg.GppPath,
 		"ollama_url", cfg.OllamaBaseURL,
 		"ollama_model", cfg.OllamaModel,
-		"ollama_enabled", ollama != nil,
+		"ollama_enabled", assistant != nil,
 	)
 
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed { // bloquea aqui mientras el servidor atiende peticiones
@@ -123,7 +122,7 @@ func main() {
 // borra cada 6 horas los datos que ya superaron el plazo de conservacion
 func purgeLoop(ctx context.Context, store *auth.Store) {
 	ticker := time.NewTicker(6 * time.Hour) // reloj que avisa cada 6 horas
-	defer ticker.Stop() // detiene el reloj al salir
+	defer ticker.Stop()                     // detiene el reloj al salir
 	for {
 		report, err := store.Purge(time.Now()) // borra materias, cuentas, avisos y sesiones vencidas
 		if err != nil {
