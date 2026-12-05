@@ -8,6 +8,7 @@ import (
 
 type Runner interface { // abstaccion de compilador y ejecutor de tests con cualquier objeto que tenga el metodo permitiendo probar el codigo de un estudiante sin tener que exponer el compilador y el ejecutor de tests
 	CompileAndTest(ctx context.Context, code, stdin string, tests []model.TestCase) *model.CompileResult // compila, ejecuta y corre los casos de prueba
+	Ping(ctx context.Context) error // revisa que el sandbox pueda crear un aislamiento y compilar un programa simple
 }
 
 // abstaccion del servicio de AI 

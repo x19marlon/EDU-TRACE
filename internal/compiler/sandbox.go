@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -151,4 +152,10 @@ func (c *Compiler) runCommand(workDir string, display bool) (string, []string) {
 	args = append(args, "--")
 	args = append(args, prlimitArgs(runMemoryBytes, runFileBytes, cpu, runMaxProcs)...)
 	return "choom", append(args, boxDir+"/main")
+	// revisa que el sandbox funcione, cumple la interfaz Runner de handler
+
+}
+
+func (c *Compiler) Ping(ctx context.Context) error {
+		return CheckSandbox(c.cfg.Sandbox) // revisa que el sandbox pueda crear un aislamiento y compilar un programa simple
 }

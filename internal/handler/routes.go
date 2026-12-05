@@ -20,7 +20,7 @@ func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.St
 		aiLimit = auth.NewLoginLimiter(cfg.AIRequestsPerHour, time.Hour)
 	}
 
-	mux.Handle("GET /api/health", NewHealthHandler(store, drafts, cfg.DataDir, cfg.DiskMinFreePercent)) // estado del servidor para el monitoreo
+	mux.Handle("GET /api/health", NewHealthHandler(store, drafts, cfg.DataDir, cfg.DiskMinFreePercent, comp)) // estado del servidor para el monitoreo
 
 	// Auth
 	mux.HandleFunc("POST /api/auth/register", authH.Register) // crear cuenta
