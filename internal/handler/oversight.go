@@ -100,6 +100,10 @@ func (h *ClassesHandler) RerunTests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := h.compiler.CompileAndTest(r.Context(), sub.Code, sub.Stdin, tests) // compila y corre de nuevo
+	if result.Unavailable { // si no se pudo compilar por falta de cupo o servicio caido
+		writeJSON(w, http.StatusServiceUnavailable, model.ErrorResponse{Error: result.Error})
+		return
+	}
 	if err := h.store.SaveSubmissionTests(teacher.ID, sub.ID, result.Tests); err != nil { // reemplaza los resultados
 		writeStoreErr(w, err, "guardar los resultados")
 		return

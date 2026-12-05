@@ -93,6 +93,10 @@ func (h *CompileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	result := h.compiler.CompileAndTest(r.Context(), req.Code, req.Stdin, append(tests, own...)) // une casos oficiales con los propios del estudiante
+	if result.Unavailable { // si no se pudo compilar por falta de cupo o servicio caido
+		writeJSON(w, http.StatusServiceUnavailable, model.ErrorResponse{Error: result.Error})
+		return
+	}
 	if enrolled { // usa una compilacion para todos los casos
 		official := *result // copia de resultados
 		official.Tests = result.Tests[:len(tests)] // excluye casos propios del estudiante

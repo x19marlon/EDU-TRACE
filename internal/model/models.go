@@ -28,6 +28,7 @@ type CompileResult struct {
 	CompileTimeMs int64 `json:"compile_time_ms"` // tiempo de compilacion
 	RunTimeMs int64 `json:"run_time_ms"` // tiempo de ejecucion
 	Error string `json:"error,omitempty"` // error al ejecutar
+	Unavailable bool `json:"unavailable,omitempty"` // no se pudo compilar por falta de cupo o servicio caido
 	Tests []TestResult `json:"tests,omitempty"` // resultado de cada caso de prueba
 	Explanations []ErrorExplanation `json:"explanations,omitempty"` // explicaciones de los errores
 }

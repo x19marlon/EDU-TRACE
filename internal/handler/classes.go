@@ -213,6 +213,10 @@ func (h *ClassesHandler) Submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := h.compiler.CompileAndTest(r.Context(), req.Code, req.Stdin, tests) // compila y ejecuta el código fuente del estudiante con la entrada estándar y los casos de prueba, devuelve un resultado con éxito, errores de compilación, errores de ejecución y resultados de pruebas
+	if result.Unavailable { // si no se pudo compilar por falta de cupo o servicio caido
+		writeJSON(w, http.StatusServiceUnavailable, model.ErrorResponse{Error: "servicio temporalmente no disponible, inténtalo de nuevo más tarde"})
+		return
+	}
 	h.store.RecordCompile(user.ID) // suma a sus estadisticas
 	sub := &auth.Submission{ // entrega oficial con el resultado de la compilacion
 		SubmissionMeta: auth.SubmissionMeta{

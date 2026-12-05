@@ -48,6 +48,8 @@ func (c *Compiler) CompileAndTest(ctx context.Context, sourceCode string, stdin 
 		defer func() { <-c.slots }() // liberacion una vez se acabe la compilacion
 	case <-wait.C: // se acabo el timeout
 		result.Error = "el servidor está ocupado compilando otros programas, intenta de nuevo en un minuto"
+		result.ExitCode = 128 // dar un codigo de error arbitrario para diferenciarlo
+		result.Unavailable = true // marcar que no se pudo compilar por falta de cupo
 		return result
 	case <-ctx.Done(): // usuario se fue por cancelacion http cerrando recursos
 		result.Error = "se canceló la compilación"
