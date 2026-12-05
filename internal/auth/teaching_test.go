@@ -40,7 +40,7 @@ func TestCoTeachers(t *testing.T) {
 	q, err := s.AskQuestion(f.ana.ID, sub.ID, "¿Por qué?")
 	mustNoErr(t, err)
 	for _, id := range []string{f.prof.ID, co.ID} {
-		if list, _ := s.Notifications(id); list.Unread == 0 {
+		if list, _ := delivered(t, s).Notifications(id); list.Unread == 0 {
 			t.Fatalf("todos los profesores de la materia se enteran de la pregunta (%s)", id)
 		}
 	}

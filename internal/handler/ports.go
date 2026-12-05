@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"github.com/marlon/edu-trace/internal/compiler"
 	"github.com/marlon/edu-trace/internal/ai"
 	"github.com/marlon/edu-trace/internal/model"
 )
@@ -22,6 +21,3 @@ type Assistant interface {
 	PromptVersion() string // version de los prompts
 	Ping(ctx context.Context) error // revisa que la IA responda
 }
-
-var _ Runner = (*compiler.Compiler)(nil) // asegurando que compiler.Compiler implementa la interfaz Runner
-var _ Assistant = (*ai.OllamaClient)(nil) // asegurando que ai.OllamaClient implementa la interfaz Assistant

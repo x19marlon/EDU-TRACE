@@ -23,6 +23,14 @@ type ReviewsHandler struct {
 	ollama Assistant // nil si Ollama no está disponible
 }
 
+// datos listos para pedir la propuesta a la IA, sin nombre ni email del estudiante
+type draftTask struct {
+	TeacherID string // profesor que pidió la propuesta
+	SubmissionID string // entrega a revisar
+	Input ai.ReviewInput // datos para la IA
+	RAEIDs []string // ids de los RAE en orden
+}
+
 // crea el manejador
 func NewReviewsHandler(store *auth.Store, ollama Assistant) *ReviewsHandler {
 	return &ReviewsHandler{store: store, ollama: ollama}
@@ -108,8 +116,8 @@ func errText(err error) string {
 	return auth.JobError(err)
 }
 
-// arma los datos de la entrega, pide la propuesta a la IA y la guarda, auto indica que viene de la cola
-func (h *ReviewsHandler) generate(ctx context.Context, teacherID, id string, auto bool) (*auth.Review, error) {
+// prepara los datos para la IA y los RAE de la materia, sin pedirle a la IA que genere nada
+func (h *ReviewsHandler) prepareDraft(teacherID, id string) (*draftTask, error) {
 	sub, err := h.store.SubmissionForTeacher(teacherID, id) // entrega completa
 	if err != nil {
 		return nil, err
@@ -121,7 +129,7 @@ func (h *ReviewsHandler) generate(ctx context.Context, teacherID, id string, aut
 	if err != nil {
 		return nil, err
 	}
-	in := ai.ReviewInput{ // datos para la IA, sin nombre ni email del estudiante
+	task := &draftTask{TeacherID: teacherID, SubmissionID: id, Input: ai.ReviewInput{ // datos para la IA, sin nombre ni email del estudiante
 		Code: sub.Code,
 		Stdin: sub.Stdin,
 		Success: sub.Success,
@@ -131,39 +139,52 @@ func (h *ReviewsHandler) generate(ctx context.Context, teacherID, id string, aut
 		ExitCode: sub.ExitCode,
 		Tests: sub.Tests,
 		Course: h.store.GroupCourseName(sub.GroupID), // materia para elegir documentos
-	}
+	}}
 	for _, r := range current.RAEs { // RAE de la materia
-		in.RAEs = append(in.RAEs, ai.RAEInput{Code: r.Code, Description: r.Description})
+		task.Input.RAEs = append(task.Input.RAEs, ai.RAEInput{Code: r.Code, Description: r.Description})
+		task.RAEIDs = append(task.RAEIDs, r.RAEID)
 	}
 	if sub.AssignmentID != "" { // enunciado y criterios del taller
 		if statement, rubric, err := h.store.AssignmentForGrading(teacherID, sub.AssignmentID); err == nil {
-			in.Statement, in.Rubric = statement, rubric
+			task.Input.Statement, task.Input.Rubric = statement, rubric
 		}
 	}
+	return task, nil
+}
 
-	sug, err := h.ollama.SuggestReview(ctx, in) // pide la propuesta
-	if err != nil {
-		return nil, &aiError{err}
-	}
-
+// guarda la propuesta de la IA en borrador, valida la nota y traduce los niveles de RAE
+func (h *ReviewsHandler) saveDraft(task *draftTask, sug *ai.ReviewSuggestion, model, prompt string, auto bool) (*auth.Review, error) {
 	grade, ok := validGrade(&sug.Grade) // valida la nota propuesta
 	if !ok { // nota invalida se descarta
 		grade = nil
 	}
 	levels := map[string]string{} // niveles por id de RAE
-	for i, r := range current.RAEs {
-		levels[r.RAEID] = sug.Levels[fmt.Sprintf("rae_%d", i+1)] // la IA usa rae_1, rae_2, se traduce al id real
+	for i, raeID := range task.RAEIDs {
+		levels[raeID] = sug.Levels[fmt.Sprintf("rae_%d", i+1)] // la IA usa rae_1, rae_2, se traduce al id real
 	}
 	save := h.store.SaveAIDraft // guardado pedido por el profesor
 	if auto { // guardado de la cola automatica
 		save = h.store.SaveAutoAIDraft
 	}
-	rev, err := save(teacherID, id, auth.AIDraft{Feedback: sug.Feedback, Grade: grade, Reason: sug.Reason, Confidence: sug.Confidence,
-		Levels: levels, Minutes: sug.Minutes, Model: h.ollama.Model(), Prompt: h.ollama.PromptVersion()})
+	return save(task.TeacherID, task.SubmissionID, auth.AIDraft{Feedback: sug.Feedback, Grade: grade, Reason: sug.Reason, Confidence: sug.Confidence,
+		Levels: levels, Minutes: sug.Minutes, Model: model, Prompt: prompt})
+}
+
+// arma los datos de la entrega, pide la propuesta a la IA y la guarda, auto indica que viene de la cola
+func (h *ReviewsHandler) generate(ctx context.Context, teacherID, id string, auto bool) (*auth.Review, error) {
+	task, err := h.prepareDraft(teacherID, id) // prepara los datos para la IA
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("review draft created", "submission_id", id, "auto", auto, "ai_grade", sug.Grade, "confidence", sug.Confidence, "minutes", sug.Minutes, "sections_fixed", sug.SectionsFixed)
+	sug, err := h.ollama.SuggestReview(ctx, task.Input) // pide la propuesta
+	if err != nil {
+		return nil, &aiError{err: err} // error de la IA
+	}
+	rev, err := h.saveDraft(task, sug, h.ollama.Model(), h.ollama.PromptVersion(), auto) // valida y guarda el borrador
+	if err != nil {
+		return nil, err // error de la base
+	}
+	slog.Info("borrador creado", "submission_id", id, "auto", auto, "ai_grade", sug.Grade, "confidence", sug.Confidence, "minutes", sug.Minutes, "sections_fixed", sug.SectionsFixed)
 	return rev, nil
 }
 

@@ -202,12 +202,12 @@ func TestCrashMessage(t *testing.T) {
 		{1, ""},
 		{3, ""},
 		{128, ""},
-		{134, "abort"},
+		{134, "excepción no capturada"},
 		{136, "división"},
 		{137, "memoria"},
-		{139, "segmentation fault"},
+		{139, "acceso inválido a memoria"},
 		{255, ""},
-		{0xC0000005, "segmentation fault"},
+		{0xC0000005, "acceso inválido a memoria"},
 		{0xC0000094, "división"},
 	}
 	for _, tt := range tests {
@@ -228,8 +228,8 @@ func TestCompileExplainsRuntimeCrashes(t *testing.T) {
 		exitCode   int
 		errHas     string
 	}{
-		{"excepción no capturada", "#include <vector>\nint main() { std::vector<int> v(2); return v.at(5); }", 134, "abort"},
-		{"acceso inválido", "int main() { int *p = nullptr; *p = 1; return 0; }", 139, "segmentation fault"},
+		{"excepción no capturada", "#include <vector>\nint main() { std::vector<int> v(2); return v.at(5); }", 134, "excepción no capturada"},
+		{"acceso inválido", "int main() { int *p = nullptr; *p = 1; return 0; }", 139, "acceso inválido a memoria"},
 		{"return distinto de 0", "int main() { return 3; }", 3, ""},
 	}
 	for _, tt := range tests {

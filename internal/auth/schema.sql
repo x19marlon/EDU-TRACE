@@ -319,3 +319,12 @@ CREATE TABLE IF NOT EXISTS group_examples (
   added_at   TEXT NOT NULL,
   PRIMARY KEY (group_id, example_id)
 );
+
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  topic TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS outbox_pending ON outbox(sent_at, id);

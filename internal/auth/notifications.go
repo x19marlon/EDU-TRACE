@@ -48,14 +48,9 @@ type PendingEmail struct {
 	Link string // enlace
 }
 
-// crea un aviso para un usuario dentro de la misma transaccion de la accion
-func notify(q querier, userID, kind, title, link string) error {
-	if userID == "" { // sin destinatario no hay aviso
-		return nil
-	}
-	_, err := q.Exec(`INSERT INTO notifications (user_id, kind, title, link, created_at) VALUES (?, ?, ?, ?, ?)`,
-		userID, kind, truncateText(title, maxNoticeTitle), link, fmtTime(time.Now()))
-	return err
+// Notify crea un aviso para un usuario; úsalo desde fuera del paquete cuando no hay transacción abierta.
+func (s *Store) Notify(userID, kind, title, link string) error {
+	return notify(s.db, userID, kind, title, link)
 }
 
 // estudiante, profesor y taller de una entrega para armar avisos

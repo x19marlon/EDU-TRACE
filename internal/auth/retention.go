@@ -25,11 +25,12 @@ type PurgeReport struct {
 	Notifications int64 // avisos
 	AIRequests int64 // registros de IA
 	Sessions int64 // sesiones vencidas
+	Outbox int64 // eventos del outbox ya entregados
 }
 
 // indica si no se borro nada
 func (r PurgeReport) Empty() bool {
-	return r.Courses == 0 && r.Accounts == 0 && r.Notifications == 0 && r.AIRequests == 0 && r.Sessions == 0
+	return r.Courses == 0 && r.Accounts == 0 && r.Notifications == 0 && r.AIRequests == 0 && r.Sessions == 0 && r.Outbox == 0
 }
 
 // fija el plazo de conservacion, nunca negativo
@@ -204,6 +205,7 @@ func (s *Store) Purge(now time.Time) (PurgeReport, error) {
 		{&r.Notifications, `DELETE FROM notifications WHERE created_at <= ?`, now.Add(-noticeRetention)}, // avisos viejos
 		{&r.AIRequests, `DELETE FROM ai_requests WHERE at <= ?`, now.Add(-aiRequestRetention)}, // registros de IA viejos
 		{&r.Sessions, `DELETE FROM sessions WHERE expires_at <= ?`, now}, // sesiones vencidas
+		{&r.Outbox, `DELETE FROM outbox WHERE sent_at IS NOT NULL AND sent_at <= ?`, now.Add(-noticeRetention)}, // eventos del outbox ya entregados
 	} {
 		res, err := s.db.Exec(del.query, fmtTime(del.before)) // ejecuta el borrado
 		if err != nil {

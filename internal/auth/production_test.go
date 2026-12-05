@@ -101,7 +101,7 @@ func TestTeacherResetCode(t *testing.T) {
 		t.Fatalf("aceptó un código vencido: %v", err)
 	}
 
-	list, err := s.Notifications(f.ana.ID)
+	list, err := delivered(t, s).Notifications(f.ana.ID)
 	mustNoErr(t, err)
 	if list.Unread != 1 || list.Items[0].Kind != NoticeResetCode {
 		t.Fatalf("el estudiante debe enterarse del código: %+v", list)
@@ -120,7 +120,7 @@ func TestNotifications(t *testing.T) {
 	g := 4.0
 	_, err := s.SaveTeacherReview(f.prof.ID, sub.ID, "Bien", &g, false, nil, nil)
 	mustNoErr(t, err)
-	if list, _ := s.Notifications(f.ana.ID); list.Unread != 0 {
+	if list, _ := delivered(t, s).Notifications(f.ana.ID); list.Unread != 0 {
 		t.Fatalf("un borrador no debe avisar al estudiante: %+v", list)
 	}
 	_, err = s.SaveTeacherReview(f.prof.ID, sub.ID, "Bien", &g, true, nil, nil)
@@ -135,7 +135,7 @@ func TestNotifications(t *testing.T) {
 	_, err = s.AnswerQuestion(f.prof, q.ID, "Porque sí")
 	mustNoErr(t, err)
 
-	list, err := s.Notifications(f.ana.ID)
+	list, err := delivered(t, s).Notifications(f.ana.ID)
 	mustNoErr(t, err)
 	kinds := []string{NoticeQuestionAnswered, NoticeReviewUpdated, NoticeReviewReturned}
 	if list.Unread != 3 || len(list.Items) != 3 || !list.Email {
@@ -149,7 +149,7 @@ func TestNotifications(t *testing.T) {
 	if list.Items[2].Title != "Tu profesor devolvió la revisión de la entrega de «Taller 2»." {
 		t.Fatalf("texto: %q", list.Items[2].Title)
 	}
-	teacher, err := s.Notifications(f.prof.ID)
+	teacher, err := delivered(t, s).Notifications(f.prof.ID)
 	mustNoErr(t, err)
 	if teacher.Unread != 1 || teacher.Items[0].Kind != NoticeQuestionAsked || teacher.Items[0].Link != "/docente" {
 		t.Fatalf("el profesor debe enterarse de la pregunta: %+v", teacher)
@@ -176,13 +176,13 @@ func TestNotifications(t *testing.T) {
 		t.Fatal("no se envían avisos fuera de la ventana")
 	}
 	mustNoErr(t, s.MarkNotificationsRead(f.ana.ID, nil))
-	if list, _ = s.Notifications(f.ana.ID); list.Unread != 0 {
+	if list, _ = delivered(t, s).Notifications(f.ana.ID); list.Unread != 0 {
 		t.Fatalf("marcar todo como leído: %+v", list)
 	}
 	if err := s.MarkNotificationsRead(f.beto.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if teacher, _ = s.Notifications(f.prof.ID); teacher.Unread != 1 {
+	if teacher, _ = delivered(t, s).Notifications(f.prof.ID); teacher.Unread != 1 {
 		t.Fatal("un usuario no puede marcar los avisos de otro")
 	}
 }
@@ -222,7 +222,7 @@ func TestCloseCourseAndPurge(t *testing.T) {
 	if b, _ := s.StudentAIBlock(f.ana.ID, ""); b != nil {
 		t.Fatalf("una clase supervisada ya cerrada no debe bloquear la práctica libre: %+v", b)
 	}
-	if list, _ := s.Notifications(f.ana.ID); list.Unread != 1 || list.Items[0].Kind != NoticeCourseClosed {
+	if list, _ := delivered(t, s).Notifications(f.ana.ID); list.Unread != 1 || list.Items[0].Kind != NoticeCourseClosed {
 		t.Fatalf("el estudiante debe saber cuándo se borran sus datos: %+v", list)
 	}
 

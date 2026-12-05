@@ -10,14 +10,18 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
 	"github.com/marlon/edu-trace/internal/ai"
 	"github.com/marlon/edu-trace/internal/auth"
 	"github.com/marlon/edu-trace/internal/compiler"
 	"github.com/marlon/edu-trace/internal/config"
 	"github.com/marlon/edu-trace/internal/handler"
 	"github.com/marlon/edu-trace/internal/mail"
+	"github.com/marlon/edu-trace/internal/outbox"
 )
+
+// el compilador avisa si las implementaciones reales dejan de cumplir las interfaces que usa handler
+var _ handler.Runner = (*compiler.Compiler)(nil) // asegurando que compiler.Compiler implementa la interfaz Runner
+var _ handler.Assistant = (*ai.OllamaClient)(nil) // asegurando que ai.OllamaClient implementa la interfaz Assistant
 
 // punto de entrada del backend, arma todas las piezas y levanta el servidor HTTP
 func main() {
@@ -50,7 +54,7 @@ func main() {
 
 	comp := compiler.New(cfg) // compilador con su limite de sandboxes simultaneos
 
-	// Initialize Ollama client (non-fatal if unavailable).
+	// Inicializar ollama si está disponible, de lo contrario, assistant queda en nil y la plataforma sigue funcionando sin IA
 	var assistant handler.Assistant // queda en nil si Ollama no responde
 	if ollamaClient, err := ai.NewOllamaClient(cfg); err != nil {
 		slog.Warn("Ollama not available — feedback disabled", "error", err) // la plataforma sigue funcionando sin IA
@@ -64,7 +68,8 @@ func main() {
 	defer stopWorker()                                                                                                                 // detiene los trabajos al salir de main
 	go drafts.Run(workerCtx)                                                                                                           // arranca la cola en su propia goroutine
 	mailCfg := mail.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom} // datos del servidor de correo
-	go handler.NewMailer(store, mailCfg, cfg.PublicURL).Run(workerCtx)                                                                 // envio periodico de avisos por correo
+	go handler.NewMailer(store, mailCfg, cfg.PublicURL).Run(workerCtx) // envio periodico de avisos por correo
+	go outbox.New(store, store).Run(workerCtx) // entrega los eventos del outbox a la campana de avisos
 	if cfg.RetentionDays > 0 {                                                                                                         // solo borra datos si hay plazo de conservacion
 		go purgeLoop(workerCtx, store) // borrado periodico de datos vencidos
 	} else {
@@ -75,11 +80,11 @@ func main() {
 
 	// configuracion del servidor HTTP
 	srv := &http.Server{
-		Addr:         net.JoinHostPort(cfg.Host, cfg.Port), // direccion donde escucha
-		Handler:      router,                               // enrutador con todas las rutas
-		ReadTimeout:  15 * time.Second,                     // tiempo maximo para leer la peticion
-		WriteTimeout: 200 * time.Second,                    // Long for Ollama responses
-		IdleTimeout:  60 * time.Second,                     // tiempo que se mantiene viva una conexion sin uso
+		Addr: net.JoinHostPort(cfg.Host, cfg.Port), // direccion donde escucha
+		Handler: router, // enrutador con todas las rutas
+		ReadTimeout: 15 * time.Second, // tiempo maximo para leer la peticion
+		WriteTimeout: 200 * time.Second, // Long for Ollama responses
+		IdleTimeout: 60 * time.Second, // tiempo que se mantiene viva una conexion sin uso
 	}
 
 	// Graceful shutdown.
@@ -129,7 +134,7 @@ func purgeLoop(ctx context.Context, store *auth.Store) {
 			slog.Error("borrado de datos vencidos", "error", err)
 		} else if !report.Empty() { // solo registra si se borro algo
 			slog.Info("datos vencidos borrados", "materias", report.Courses, "cuentas", report.Accounts,
-				"avisos", report.Notifications, "registros_ia", report.AIRequests, "sesiones", report.Sessions)
+				"avisos", report.Notifications, "registros_ia", report.AIRequests, "sesiones", report.Sessions, "outbox", report.Outbox)
 		}
 		select {
 		case <-ctx.Done(): // el servidor se esta apagando
