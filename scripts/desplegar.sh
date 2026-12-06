@@ -2,7 +2,7 @@
 set -euo pipefail
 
 COMMIT="${1:-origin/main}"
-SERVICIOS="${SERVICIOS:-edutrace-backend edutrace-web}"
+SERVICIOS="${SERVICIOS:-edutrace-sandbox edutrace-backend edutrace-web}"
 REINICIAR="${REINICIAR:-sudo systemctl restart}"
 cd "$(dirname "$0")/.."
 
@@ -21,6 +21,7 @@ construir() {
   echo "2. Compilando el backend"
   go build -o bin/edutrace-server ./cmd/server
   go build -o bin/edutrace-respaldo ./cmd/respaldo
+  go build -o bin/edutrace-sandbox ./cmd/sandbox
   echo "3. Compilando el frontend"
   (cd web && npm ci --no-audit --no-fund && npm run build)
 }
@@ -30,7 +31,7 @@ reiniciar() {
   $REINICIAR $SERVICIOS
   echo "5. Comprobando $SALUD y $WEB_SALUD"
   for _ in $(seq 1 30); do
-    if curl -fsS "$SALUD" > /dev/null 2>&1 && curl -fsS -o /dev/null "$WEB_SALUD" 2>&1; then
+    if curl -fsS "$SALUD" 2>/dev/null | grep -q '"sandbox":true' && curl -fsS -o /dev/null "$WEB_SALUD" 2>&1; then # el core debe responder y ver al sandbox
       return 0
     fi
     sleep 2
@@ -43,15 +44,15 @@ git fetch --quiet origin
 git checkout --quiet --force "$COMMIT"
 
 if construir && reiniciar; then
-  echo "✓ EduTrace $(git rev-parse --short HEAD) desplegado"
+  echo " EduTrace $(git rev-parse --short HEAD) desplegado"
   exit 0
 fi
 
-echo "✗ El despliegue falló; vuelvo a ${ANTERIOR:0:7}"
+echo " El despliegue falló; vuelvo a ${ANTERIOR:0:7}"
 git checkout --quiet --force "$ANTERIOR"
 if construir && reiniciar; then
-  echo "✓ Se restauró ${ANTERIOR:0:7}"
+  echo " Se restauró ${ANTERIOR:0:7}"
 else
-  echo "✗ Tampoco arrancó la versión anterior: revisa journalctl -u edutrace-backend -u edutrace-web"
+  echo "Tampoco arrancó la versión anterior: revisa journalctl -u edutrace-backend -u edutrace-web"
 fi
 exit 1

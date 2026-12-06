@@ -1,0 +1,23 @@
+[Unit]
+Description=EduTrace sandbox sirve para compilar y ejecutar el código de los estudiantes
+After=network-online.target
+
+[Service]
+Type=simple
+User=edutrace-sandbox
+EnvironmentFile=/etc/edutrace-sandbox.env
+ExecStart=/opt/edutrace/bin/edutrace-sandbox
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/opt/edutrace/data -/opt/edutrace/.env
+IPAddressAllow=localhost
+IPAddressDeny=any
+TasksMax=2048
+MemoryMax=6G
+
+[Install]
+WantedBy=multi-user.target
