@@ -17,25 +17,37 @@ import (
 	"github.com/marlon/edu-trace/internal/handler"
 	"github.com/marlon/edu-trace/internal/mail"
 	"github.com/marlon/edu-trace/internal/outbox"
+	"github.com/marlon/edu-trace/internal/sandbox"
 )
 
 // el compilador avisa si las implementaciones reales dejan de cumplir las interfaces que usa handler
 var _ handler.Runner = (*compiler.Compiler)(nil) // asegurando que compiler.Compiler implementa la interfaz Runner
+var _ handler.Runner = (*sandbox.Client)(nil) // asegurando que el cliente del servicio sandbox implementa la interfaz Runner
 var _ handler.Assistant = (*ai.OllamaClient)(nil) // asegurando que ai.OllamaClient implementa la interfaz Assistant
 
 // punto de entrada del backend, arma todas las piezas y levanta el servidor HTTP
 func main() {
 	cfg := config.Load() // lee la configuracion desde las variables de entorno
 
-	// verificacion del sandbox antes de aceptar codigo de estudiantes
-	if err := compiler.CheckSandbox(cfg.Sandbox); err != nil { // revisa que bubblewrap este disponible
-		slog.Error("sandbox no disponible — el servidor no ejecutará código sin aislamiento", "error", err)
-		os.Exit(1) // sin aislamiento no se arranca
-	}
-	if cfg.Sandbox == "none" { // modo desarrollo sin aislamiento
-		slog.Warn("SANDBOX=none: el código de los estudiantes se ejecuta SIN aislamiento, úsalo solo en desarrollo")
-	} else if !compiler.TmpLimited() { // version vieja de bubblewrap que no limita /tmp
-		slog.Warn("esta versión de bubblewrap no limita el tamaño de /tmp en el sandbox; actualízala a 0.8 o superior")
+	// compilador local o servicio sandbox aparte
+	var runner handler.Runner // quien compila y corre el codigo de los estudiantes
+	if cfg.SandboxURL != "" { // el codigo de los estudiantes corre en otro proceso
+		client := sandbox.NewClient(cfg.SandboxURL, cfg.SandboxToken) // cliente HTTP del servicio sandbox
+		if err := client.Ping(context.Background()); err != nil { // solo avisa, el core arranca igual y /api/health queda degradado
+			slog.Warn("el servicio sandbox no responde, compilar dará error hasta que vuelva", "url", cfg.SandboxURL, "error", err)
+		}
+		runner = client
+	} else {
+		if err := compiler.CheckSandbox(cfg.Sandbox); err != nil { // revisa que bubblewrap este disponible
+			slog.Error("sandbox no disponible por ello lamentablemente el servidor no ejecutará código sin aislamiento", "error", err)
+			os.Exit(1) // sin aislamiento no se arranca
+		}
+		if cfg.Sandbox == "none" { // modo desarrollo sin aislamiento
+			slog.Warn("SANDBOX=none: el código de los estudiantes se ejecuta sin aislamiento, úsalo solo en desarrollo")
+		} else if !compiler.TmpLimited() { // version vieja de bubblewrap que no limita /tmp
+			slog.Warn("esta versión de bubblewrap no limita el tamaño de /tmp en el sandbox; actualízala a 0.8 o superior")
+		}
+		runner = compiler.New(cfg) // compila dentro del mismo proceso con su limite de sandboxes simultaneos
 	}
 	if !cfg.CookieSecure && strings.HasPrefix(cfg.PublicURL, "https://") { // aviso si hay https pero la cookie no es segura
 		slog.Warn("PUBLIC_URL usa HTTPS pero COOKIE_SECURE no es true: la cookie de sesión podría viajar sin cifrar")
@@ -48,16 +60,14 @@ func main() {
 		os.Exit(1) // sin base de datos no hay servidor
 	}
 	if cfg.TeacherCode == "" { // sin codigo docente nadie puede registrarse como profesor
-		slog.Warn("TEACHER_CODE vacío: el registro de cuentas docentes está deshabilitado")
+		slog.Warn("TEACHER_CODE vacío, el registro de cuentas docentes está deshabilitado")
 	}
 	store.SetRetention(time.Duration(cfg.RetentionDays) * 24 * time.Hour) // dias que se guardan los datos de periodos cerrados
-
-	comp := compiler.New(cfg) // compilador con su limite de sandboxes simultaneos
 
 	// Inicializar ollama si está disponible, de lo contrario, assistant queda en nil y la plataforma sigue funcionando sin IA
 	var assistant handler.Assistant // queda en nil si Ollama no responde
 	if ollamaClient, err := ai.NewOllamaClient(cfg); err != nil {
-		slog.Warn("Ollama not available — feedback disabled", "error", err) // la plataforma sigue funcionando sin IA
+		slog.Warn("Ollama no disponible, la retroalimentacion esta deshabilitada", "error", err) // la plataforma sigue funcionando sin IA
 	} else {
 		assistant = ollamaClient // cliente listo para usar
 	}
@@ -76,7 +86,7 @@ func main() {
 		slog.Warn("RETENTION_DAYS=0: los datos de los periodos cerrados no se borran automáticamente")
 	}
 
-	router := handler.NewRouter(cfg, comp, assistant, store, drafts, mailCfg.Enabled()) // registra todas las rutas y middlewares
+	router := handler.NewRouter(cfg, runner, assistant, store, drafts, mailCfg.Enabled()) // registra todas las rutas y middlewares
 
 	// configuracion del servidor HTTP
 	srv := &http.Server{
@@ -107,6 +117,7 @@ func main() {
 	slog.Info("EDU-TRACE server starting",
 		"addr", srv.Addr,
 		"sandbox", cfg.Sandbox,
+		"sandbox_url", cfg.SandboxURL, // vacio si compila dentro del mismo proceso
 		"g++", cfg.GppPath,
 		"ollama_url", cfg.OllamaBaseURL,
 		"ollama_model", cfg.OllamaModel,
