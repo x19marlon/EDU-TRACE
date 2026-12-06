@@ -3,7 +3,7 @@ module github.com/marlon/edu-trace
 go 1.26.0
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	modernc.org/sqlite v1.63.0
 )
 
