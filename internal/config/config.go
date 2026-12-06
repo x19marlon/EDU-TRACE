@@ -39,6 +39,10 @@ type Config struct {
 	SMTPPassword string // contraseña del correo
 	SMTPFrom string // remitente de los avisos
 	DiskMinFreePercent int // porcentaje minimo de disco libre antes de avisar
+	SandboxURL string // URL del sandbox para el monitoreo
+	SandboxToken string // token secreto para el sandbox compartida 
+	SandboxHost string // direccion IP del sandbox para el monitoreo
+	SandboxPort string // puerto del sandbox para el monitoreo
 }
 
 // Load reads configuration from environment variables with defaults.
@@ -73,6 +77,10 @@ func Load() *Config {
 		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
 		SMTPFrom: os.Getenv("SMTP_FROM"),
 		DiskMinFreePercent: intOrDefault("DISK_MIN_FREE_PERCENT", 10),
+		SandboxURL: strings.TrimRight(os.Getenv("SANDBOX_URL"), "/"), // direccion del servicio sandbox, compila dentro del 
+		SandboxToken: os.Getenv("SANDBOX_TOKEN"), // clave compartida con el sandbox para el monitoreo
+		SandboxHost: envOrDefault("SANDBOX_HOST", "localhost"), // direccion del sandbox para el monitoreo
+		SandboxPort: envOrDefault("SANDBOX_PORT", "8090"), // puerto del sandbox para el monitoreo
 	}
 }
 
