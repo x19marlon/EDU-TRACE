@@ -79,6 +79,7 @@ type analysisRequest struct {
 type reviewReply struct {
 	Suggestion *ai.ReviewSuggestion `json:"suggestion"` // propuesta de la IA
 	SectionsFixed bool `json:"sections_fixed"` // en ai va con json
+	Model string `json:"model"` // modelo que la genero
 	Prompt string `json:"prompt"` // version de prompts que la genero
 }
 
