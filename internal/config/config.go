@@ -43,6 +43,10 @@ type Config struct {
 	SandboxToken string // token secreto para el sandbox compartida 
 	SandboxHost string // direccion IP del sandbox para el monitoreo
 	SandboxPort string // puerto del sandbox para el monitoreo
+	IAURL string // direccion del servicio de IA, vacio usa Ollama directo desde el backend
+	IAToken string // clave compartida entre el core y el servicio de IA
+	IAHost string // direccion donde escucha el servicio de IA
+	IAPort string // puerto del servicio de IA
 }
 
 // Load reads configuration from environment variables with defaults.
@@ -81,6 +85,10 @@ func Load() *Config {
 		SandboxToken: os.Getenv("SANDBOX_TOKEN"), // clave compartida con el sandbox para el monitoreo
 		SandboxHost: envOrDefault("SANDBOX_HOST", "localhost"), // direccion del sandbox para el monitoreo
 		SandboxPort: envOrDefault("SANDBOX_PORT", "8090"), // puerto del sandbox para el monitoreo
+		IAURL: strings.TrimRight(os.Getenv("IA_URL"), "/"), // sin barra final
+		IAToken: os.Getenv("IA_TOKEN"),
+		IAHost: envOrDefault("IA_HOST", "127.0.0.1"), // solo la maquina local
+		IAPort: envOrDefault("IA_PORT", "8091"),
 	}
 }
 

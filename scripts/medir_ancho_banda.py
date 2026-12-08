@@ -95,12 +95,12 @@ try:
     for ruta in ["/api/auth/me", "/api/student/groups", "/api/student/assignments", "/api/student/submissions", "/api/student/history"]:
         con, _, comp = bajar(API + ruta)
         sin, _, _ = bajar(API + ruta, comprimido=False)
-        print(f"   {ruta:28} {kb(sin)} → {kb(con)} con gzip{'' if comp or sin < 200 else '  ⚠ sin comprimir'}")
+        print(f"   {ruta:28} {kb(sin)} {kb(con)} con gzip{'' if comp or sin < 200 else ' sin comprimir'}")
 except urllib.error.HTTPError as e:
-    print(f"   ⚠ No se pudo entrar como {ESTUDIANTE[0]} ({e.code}); carga los datos de prueba para medir la API.")
+    print(f" No se pudo entrar como {ESTUDIANTE[0]} ({e.code}), carga los datos de prueba para medir la API.")
 except urllib.error.URLError as e:
-    print(f"   ⚠ No se pudo conectar con {API}: {e.reason}")
+    print(f" No se pudo conectar con {API}: {e.reason}")
 
 print("\n3. Durante el uso: compilar envía y recibe unos pocos KB; la retroalimentación de la IA llega en streaming (unos 2 KB de texto).")
 if sin_gzip:
-    print("   ⚠ Sin compresión: " + ", ".join(sin_gzip[:5]))
+    print(" Sin compresión: " + ", ".join(sin_gzip[:5]))
