@@ -140,13 +140,13 @@ func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.St
 
 	// Endpoint de feedback y chat pedagógico
 	if ollama != nil { // con IA se registran los manejadores reales
-		mux.Handle("POST /api/feedback", auth.RequireAuth(store, feedbackFlight.Wrap(NewFeedbackHandler(ollama, cfg.OllamaModel, store, aiLimit)))) // retroalimentacion o pista de la IA
-		mux.Handle("POST /api/chat", auth.RequireAuth(store, feedbackFlight.Wrap(NewChatHandler(ollama, cfg.OllamaModel, store, aiLimit)))) // chat con el tutor
-		analysisHandler := auth.RequireRole(store, auth.RoleTeacher, feedbackFlight.Wrap(NewAnalysisHandler(ollama, cfg.OllamaModel, store))) // analisis solo para profesores
+		mux.Handle("POST /api/feedback", auth.RequireAuth(store, feedbackFlight.Wrap(NewFeedbackHandler(ollama, store, aiLimit)))) // retroalimentacion o pista de la IA
+		mux.Handle("POST /api/chat", auth.RequireAuth(store, feedbackFlight.Wrap(NewChatHandler(ollama, store, aiLimit)))) // chat con el tutor
+		analysisHandler := auth.RequireRole(store, auth.RoleTeacher, feedbackFlight.Wrap(NewAnalysisHandler(ollama, store))) // analisis solo para profesores
 		mux.Handle("POST /api/teacher/groups/{id}/students/{student}/analysis", analysisHandler) // analisis del proceso de un estudiante
 		mux.Handle("POST /api/teacher/submissions/{id}/review/draft", // pedir propuesta a la IA
 			auth.RequireRole(store, auth.RoleTeacher, feedbackFlight.Wrap(http.HandlerFunc(reviews.Draft))))
-		slog.Info("feedback endpoint enabled", "model", cfg.OllamaModel)
+		slog.Info("feedback endpoint enabled", "model", ollama.Model()) // con servicio de IA el modelo lo informa el servicio
 	} else { // sin IA las mismas rutas responden que no esta disponible
 		unavailable := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // respuesta 503
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{

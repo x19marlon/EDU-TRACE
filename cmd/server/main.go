@@ -10,7 +10,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
 	"github.com/marlon/edu-trace/internal/ai"
+	"github.com/marlon/edu-trace/internal/ai_service"
 	"github.com/marlon/edu-trace/internal/auth"
 	"github.com/marlon/edu-trace/internal/compiler"
 	"github.com/marlon/edu-trace/internal/config"
@@ -24,6 +26,7 @@ import (
 var _ handler.Runner = (*compiler.Compiler)(nil) // asegurando que compiler.Compiler implementa la interfaz Runner
 var _ handler.Runner = (*sandbox.Client)(nil) // asegurando que el cliente del servicio sandbox implementa la interfaz Runner
 var _ handler.Assistant = (*ai.OllamaClient)(nil) // asegurando que ai.OllamaClient implementa la interfaz Assistant
+var _ handler.Assistant = (*aiservice.Client)(nil) // asegurando que el cliente del servicio de IA implementa la interfaz Assistant
 
 // punto de entrada del backend, arma todas las piezas y levanta el servidor HTTP
 func main() {
@@ -64,9 +67,15 @@ func main() {
 	}
 	store.SetRetention(time.Duration(cfg.RetentionDays) * 24 * time.Hour) // dias que se guardan los datos de periodos cerrados
 
-	// Inicializar ollama si está disponible, de lo contrario, assistant queda en nil y la plataforma sigue funcionando sin IA
-	var assistant handler.Assistant // queda en nil si Ollama no responde
-	if ollamaClient, err := ai.NewOllamaClient(cfg); err != nil {
+	// IA local con Ollama o servicio de IA aparte, si no hay ninguno assistant queda en nil y la plataforma sigue sin IA
+	var assistant handler.Assistant // queda en nil si no hay IA
+	if cfg.IAURL != "" { // la IA corre en otro proceso, el core solo le manda datos anonimizados
+		client := aiservice.NewClient(cfg.IAURL, cfg.IAToken) // cliente HTTP del servicio de IA
+		if err := client.Ping(context.Background()); err != nil { // solo avisa, las rutas de IA responden error hasta que vuelva
+			slog.Warn("el servicio de IA no responde, la retroalimentación no funciona temporalmente", "url", cfg.IAURL, "error", err)
+		}
+		assistant = client
+	} else if ollamaClient, err := ai.NewOllamaClient(cfg); err != nil {
 		slog.Warn("Ollama no disponible, la retroalimentacion esta deshabilitada", "error", err) // la plataforma sigue funcionando sin IA
 	} else {
 		assistant = ollamaClient // cliente listo para usar
@@ -114,7 +123,7 @@ func main() {
 	}()
 
 	// registro de arranque con la configuracion principal
-	slog.Info("EDU-TRACE server starting",
+	slog.Info("EDU-TRACE server iniciando",
 		"addr", srv.Addr,
 		"sandbox", cfg.Sandbox,
 		"sandbox_url", cfg.SandboxURL, // vacio si compila dentro del mismo proceso
@@ -122,6 +131,7 @@ func main() {
 		"ollama_url", cfg.OllamaBaseURL,
 		"ollama_model", cfg.OllamaModel,
 		"ollama_enabled", assistant != nil,
+		"ia_url", cfg.IAURL, // vacio si usa Ollama directo
 	)
 
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed { // bloquea aqui mientras el servidor atiende peticiones

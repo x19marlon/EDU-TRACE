@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-
 	"github.com/marlon/edu-trace/internal/auth"
 	"github.com/marlon/edu-trace/internal/model"
 )
@@ -12,14 +11,13 @@ import (
 // ChatHandler handles interactive tutoring chat requests with SSE streaming.
 type ChatHandler struct {
 	ollama Assistant // servicio de IA
-	modelName string // nombre del modelo
 	store *auth.Store // base de datos
 	limit *auth.LoginLimiter // limite de pedidos por hora
 }
 
 // NewChatHandler creates a new ChatHandler.
-func NewChatHandler(ollama Assistant, modelName string, store *auth.Store, limit *auth.LoginLimiter) *ChatHandler {
-	return &ChatHandler{ollama: ollama, modelName: modelName, store: store, limit: limit}
+func NewChatHandler(ollama Assistant, store *auth.Store, limit *auth.LoginLimiter) *ChatHandler {
+	return &ChatHandler{ollama: ollama, store: store, limit: limit}
 }
 
 // POST /api/chat, responde el mensaje del estudiante por partes con SSE
@@ -64,7 +62,7 @@ func (h *ChatHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"code_size", len(req.Code),
 	)
 
-	stats := streamSSE(w, h.modelName, func(onToken, _ func(string)) error { // envia por partes
+	stats := streamSSE(w, h.ollama.Model(), func(onToken, _ func(string)) error { // envia por partes
 		return h.ollama.StreamChat(r.Context(), req, statement, onToken) // pide la respuesta a la IA
 	})
 	h.store.RecordAIRequest(stats.record(h.ollama, auth.AIKindChat, h.store.AssignmentGroup(req.AssignmentID), user.Role)) // guarda la metrica

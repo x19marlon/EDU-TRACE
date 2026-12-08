@@ -2,7 +2,6 @@ package handler
 
 import (
 	"net/http"
-
 	"github.com/marlon/edu-trace/internal/ai"
 	"github.com/marlon/edu-trace/internal/auth"
 )
@@ -13,13 +12,12 @@ const analysisMaxEntries = 20
 // AnalysisHandler genera para el profesor un análisis del proceso de un estudiante.
 type AnalysisHandler struct {
 	ollama Assistant // servicio de IA
-	modelName string // nombre del modelo para la respuesta
 	store *auth.Store // base de datos
 }
 
 // crea el manejador
-func NewAnalysisHandler(ollama Assistant, modelName string, store *auth.Store) *AnalysisHandler {
-	return &AnalysisHandler{ollama: ollama, modelName: modelName, store: store}
+func NewAnalysisHandler(ollama Assistant, store *auth.Store) *AnalysisHandler {
+	return &AnalysisHandler{ollama: ollama, store: store}
 }
 
 // ServeHTTP maneja POST /api/teacher/groups/{id}/students/{student}/analysis (SSE).
@@ -60,7 +58,7 @@ func (h *AnalysisHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	stats := streamSSE(w, h.modelName, func(onToken, _ func(string)) error { // envia la respuesta por partes con SSE
+	stats := streamSSE(w, h.ollama.Model(), func(onToken, _ func(string)) error { // envia la respuesta por partes con SSE
 		return h.ollama.StreamAnalysis(r.Context(), entries, h.store.GroupCourseName(groupID), onToken) // pide el analisis con los documentos de la materia
 	})
 	h.store.RecordAIRequest(stats.record(h.ollama, auth.AIKindAnalysis, groupID, teacher.Role)) // guarda la metrica

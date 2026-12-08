@@ -19,14 +19,13 @@ const maxFeedbackCodeSize = 50 * 1024 // 50 KB
 // FeedbackHandler handles POST /api/feedback requests using Server-Sent Events.
 type FeedbackHandler struct {
 	ollama Assistant // servicio de IA
-	modelName string // nombre del modelo
 	store *auth.Store // base de datos
 	limit *auth.LoginLimiter // limite de pedidos por hora
 }
 
 // NewFeedbackHandler creates a handler backed by the given Ollama client.
-func NewFeedbackHandler(ollama Assistant, modelName string, store *auth.Store, limit *auth.LoginLimiter) *FeedbackHandler {
-	return &FeedbackHandler{ollama: ollama, modelName: modelName, store: store, limit: limit}
+func NewFeedbackHandler(ollama Assistant, store *auth.Store, limit *auth.LoginLimiter) *FeedbackHandler {
+	return &FeedbackHandler{ollama: ollama, store: store, limit: limit}
 }
 
 // POST /api/feedback, retroalimentacion formal, informal o pista por partes con SSE
@@ -102,7 +101,7 @@ func (h *FeedbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if req.Mode == ai.ModeHint { // las pistas van por otro camino
-		stats := streamSSE(w, h.modelName, func(onToken, _ func(string)) error { // envia la pista por partes
+		stats := streamSSE(w, h.ollama.Model(), func(onToken, _ func(string)) error { // envia la pista por partes
 			return h.ollama.StreamHint(r.Context(), req, statement, onToken)
 		})
 		h.store.RecordAIRequest(stats.record(h.ollama, auth.AIKindHint, h.store.AssignmentGroup(req.AssignmentID), user.Role)) // guarda la metrica
@@ -110,7 +109,7 @@ func (h *FeedbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var checks ai.Checks // si la respuesta traia secciones y calidad
-	stats := streamSSE(w, h.modelName, func(onToken, onReplace func(string)) error { // envia la retroalimentacion por partes
+	stats := streamSSE(w, h.ollama.Model(), func(onToken, onReplace func(string)) error { // envia la retroalimentacion por partes
 		c, err := h.ollama.StreamFeedback(r.Context(), req, statement, rubric, onToken, onReplace)
 		checks = c // guarda las revisiones
 		return err
