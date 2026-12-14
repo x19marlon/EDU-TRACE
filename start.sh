@@ -172,6 +172,7 @@ go build -o bin/server ./cmd/server
 echo -e "${GREEN} Backend compilado en bin/server${NC}"
 
 cleanup() {
+    trap - EXIT; trap "" SIGINT SIGTERM # cleanup corre una sola vez, kill 0 ya no lo vuelve a llamar
     echo -e "\n${YELLOW}Deteniendo servicios${NC}"
     kill 0 2>/dev/null || true
     exit 0
