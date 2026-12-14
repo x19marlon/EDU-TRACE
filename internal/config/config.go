@@ -85,16 +85,16 @@ func Load() *Config {
 		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
 		SMTPFrom: os.Getenv("SMTP_FROM"),
 		DiskMinFreePercent: intOrDefault("DISK_MIN_FREE_PERCENT", 10),
-		SandboxURL: strings.TrimRight(os.Getenv("SANDBOX_URL"), "/"), // direccion del servicio sandbox, compila dentro del 
-		SandboxToken: os.Getenv("SANDBOX_TOKEN"), // clave compartida con el sandbox para el monitoreo
+		SandboxURL: strings.TrimRight(envTrim("SANDBOX_URL"), "/"), // direccion del servicio sandbox, compila dentro del 
+		SandboxToken: envTrim("SANDBOX_TOKEN"), // clave compartida con el sandbox para el monitoreo
 		SandboxHost: envOrDefault("SANDBOX_HOST", "localhost"), // direccion del sandbox para el monitoreo
 		SandboxPort: envOrDefault("SANDBOX_PORT", "8090"), // puerto del sandbox para el monitoreo
-		IAURL: strings.TrimRight(os.Getenv("IA_URL"), "/"), // sin barra final
-		IAToken: os.Getenv("IA_TOKEN"),
+		IAURL: strings.TrimRight(envTrim("IA_URL"), "/"), // sin barra final
+		IAToken: envTrim("IA_TOKEN"),
 		IAHost: envOrDefault("IA_HOST", "127.0.0.1"), // solo la maquina local
 		IAPort: envOrDefault("IA_PORT", "8091"),
-		AvisosURL: strings.TrimRight(os.Getenv("AVISOS_URL"), "/"), // sin barra final
-		AvisosToken: os.Getenv("AVISOS_TOKEN"),
+		AvisosURL: strings.TrimRight(envTrim("AVISOS_URL"), "/"), // sin barra final
+		AvisosToken: envTrim("AVISOS_TOKEN"),
 		AvisosHost: envOrDefault("AVISOS_HOST", "127.0.0.1"), // solo la maquina local
 		AvisosPort: envOrDefault("AVISOS_PORT", "8092"),
 	}
@@ -135,4 +135,9 @@ func durationOrDefault(key string, fallback time.Duration) time.Duration {
 		}
 	}
 	return fallback
+}
+
+// valor sin espacios a los lados, un espacio de mas en el .env rompe la URL o el token
+func envTrim(key string) string {
+	return strings.TrimSpace(os.Getenv(key))
 }
