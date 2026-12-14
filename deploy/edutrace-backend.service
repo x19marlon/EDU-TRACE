@@ -1,7 +1,7 @@
 [Unit]
 Description=EduTrace backend
-After=network-online.target ollama.service edutrace-sandbox.service
-Wants=network-online.target edutrace-sandbox.service
+After=network-online.target edutrace-sandbox.service edutrace-ia.service edutrace-avisos.service
+Wants=network-online.target edutrace-sandbox.service edutrace-ia.service edutrace-avisos.service
 
 [Service]
 Type=simple

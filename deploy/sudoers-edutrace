@@ -1,5 +1,7 @@
-edutrace ALL=(root) NOPASSWD: /usr/bin/systemctl restart edutrace-sandbox edutrace-backend edutrace-web
+edutrace ALL=(root) NOPASSWD: /usr/bin/systemctl restart edutrace-sandbox edutrace-ia edutrace-avisos edutrace-backend edutrace-web
 edutrace ALL=(root) NOPASSWD: /usr/bin/systemctl restart edutrace-backend edutrace-web
 edutrace ALL=(root) NOPASSWD: /usr/bin/systemctl stop edutrace-backend
 edutrace ALL=(root) NOPASSWD: /usr/bin/systemctl start edutrace-backend
+edutrace ALL=(root) NOPASSWD: /usr/bin/systemctl stop edutrace-avisos
+edutrace ALL=(root) NOPASSWD: /usr/bin/systemctl start edutrace-avisos
 edutrace ALL=(root) NOPASSWD: /usr/bin/systemctl restart edutrace-pruebas-backend edutrace-pruebas-web

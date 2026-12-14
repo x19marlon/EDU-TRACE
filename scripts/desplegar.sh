@@ -2,7 +2,7 @@
 set -euo pipefail
 
 COMMIT="${1:-origin/main}"
-SERVICIOS="${SERVICIOS:-edutrace-sandbox edutrace-backend edutrace-web}"
+SERVICIOS="${SERVICIOS:-edutrace-sandbox edutrace-ia edutrace-avisos edutrace-backend edutrace-web}"
 REINICIAR="${REINICIAR:-sudo systemctl restart}"
 cd "$(dirname "$0")/.."
 
@@ -22,6 +22,8 @@ construir() {
   go build -o bin/edutrace-server ./cmd/server
   go build -o bin/edutrace-respaldo ./cmd/respaldo
   go build -o bin/edutrace-sandbox ./cmd/sandbox
+  go build -o bin/edutrace-ia ./cmd/ai_service
+  go build -o bin/edutrace-avisos ./cmd/advices
   echo "3. Compilando el frontend"
   (cd web && npm ci --no-audit --no-fund && npm run build)
 }
@@ -31,7 +33,8 @@ reiniciar() {
   $REINICIAR $SERVICIOS
   echo "5. Comprobando $SALUD y $WEB_SALUD"
   for _ in $(seq 1 30); do
-    if curl -fsS "$SALUD" 2>/dev/null | grep -q '"sandbox":true' && curl -fsS -o /dev/null "$WEB_SALUD" 2>&1; then # el core debe responder y ver al sandbox
+    salud="$(curl -fsS "$SALUD" 2>/dev/null)" || salud=""
+    if grep -q '"sandbox":true' <<< "$salud" && grep -q '"avisos":true' <<< "$salud" && curl -fsS -o /dev/null "$WEB_SALUD" 2>&1; then # el core debe responder y ver al sandbox y a los avisos
       return 0
     fi
     sleep 2
@@ -53,6 +56,6 @@ git checkout --quiet --force "$ANTERIOR"
 if construir && reiniciar; then
   echo " Se restauró ${ANTERIOR:0:7}"
 else
-  echo "Tampoco arrancó la versión anterior: revisa journalctl -u edutrace-backend -u edutrace-web"
+  echo "Tampoco arrancó la versión anterior: revisa journalctl -u edutrace-backend -u edutrace-sandbox -u edutrace-ia -u edutrace-avisos -u edutrace-web"
 fi
 exit 1

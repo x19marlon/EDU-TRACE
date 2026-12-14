@@ -1,0 +1,11 @@
+# Ubuntu 24.04 no deja crear user namespaces sin un perfil de AppArmor,
+# y bubblewrap los necesita para aislar el codigo de los estudiantes.
+# Se instala en /etc/apparmor.d/bwrap (lo hace scripts/instalar_servidor.sh).
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/bwrap>
+}

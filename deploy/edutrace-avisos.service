@@ -1,0 +1,24 @@
+[Unit]
+Description=EduTrace servicio de avisos (campana y resumen por correo)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=edutrace
+WorkingDirectory=/opt/edutrace
+EnvironmentFile=/opt/edutrace/.env
+ExecStart=/opt/edutrace/bin/edutrace-avisos
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/edutrace/data-avisos
+InaccessiblePaths=-/opt/edutrace/data -/opt/edutrace/respaldos
+TasksMax=512
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
