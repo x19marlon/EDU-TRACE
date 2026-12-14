@@ -177,6 +177,29 @@ cleanup() {
     exit 0
 }
 trap cleanup SIGINT SIGTERM EXIT
+# servicios separados por lo cual solo arrancan si su URL esta en el .env, cada uno espera a responder antes de seguir
+arrancar_servicio() {
+    local nombre="$1" paquete="$2" url="$3"
+    [ -n "$url" ] || return 0
+    go build -o "bin/$nombre" "$paquete"
+    "./bin/$nombre" &
+    local pid=$!
+    for i in {1..20}; do
+        if [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/health")" != "000" ]; then
+            echo -e "${GREEN}✓ $nombre en $url${NC}"
+            return 0
+        fi
+        if ! kill -0 "$pid" 2> /dev/null; then
+            echo -e "${RED}$nombre se detuvo al arrancar, revisa los mensajes de arriba.${NC}"
+            exit 1
+        fi
+        sleep 1
+    done
+    echo -e "${YELLOW}$nombre no responde todavía en $url, el backend arranca igual${NC}"
+}
+arrancar_servicio sandbox ./cmd/sandbox "$SANDBOX_URL"
+arrancar_servicio ai_service ./cmd/ai_service "$IA_URL"
+arrancar_servicio advices ./cmd/advices "$AVISOS_URL"
 
 ./bin/server &
 BACKEND_PID=$!
@@ -197,6 +220,7 @@ done
 echo -e "\n${GREEN}Edutrace inicializado!!${NC}"
 echo -e "${GREEN}Abre en tu navegador: http://localhost:$WEB_PORT${NC}"
 echo -e "Backend: http://$HOST:$PORT · Ollama: $OLLAMA_BASE_URL ($MODEL_TAG) · Sandbox: $SANDBOX"
+echo -e "Ubicacion de servicios separados sandbox=${SANDBOX_URL:-no} · ia=${IA_URL:-no}, avisos=${AVISOS_URL:-no}"
 echo -e "Presiona Ctrl+C para detener todo."
 
 wait

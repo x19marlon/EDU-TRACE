@@ -19,13 +19,15 @@ salud="$(curl -fsS -m 10 "$API/api/health" 2>/dev/null)" || salud=""
 if [ -z "$salud" ]; then
   problemas+=("El backend no responde en $API.")
 else
-  for check in base ia disco cola; do
+  for check in base ia disco cola sandbox avisos; do
     if grep -q "\"$check\":false" <<< "$salud"; then
       case "$check" in
         base) problemas+=("La base de datos no responde.") ;;
         ia) problemas+=("Ollama no responde: no hay propuestas ni retroalimentación de la IA.") ;;
         disco) problemas+=("Queda menos del ${DISK_MIN_FREE_PERCENT:-10} % de disco libre en ${DATA_DIR:-data}.") ;;
         cola) problemas+=("La cola de la IA lleva más de 30 minutos sin avanzar.") ;;
+        sandbox) problemas+=("El sandbox no responde, no se puede compilar ni entregar.") ;;
+        avisos) problemas+=("El servicio de avisos no responde, los avisos esperan en el outbox.") ;;
       esac
     fi
   done

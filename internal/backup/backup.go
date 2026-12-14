@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
 	"filippo.io/age"
 	_ "modernc.org/sqlite"
 )
@@ -25,6 +24,7 @@ const (
 	prefix = "edutrace-" // inicio del nombre de cada respaldo
 	suffix = ".tar.gz" // respaldo comprimido
 	encrypted = ".age" // extension extra si esta cifrado
+	avisosName = "avisos.db" // base del servicio de avisos, va en el mismo respaldo si existe
 )
 
 // error cuando el respaldo esta cifrado y no se dio la clave privada
@@ -116,15 +116,20 @@ type Summary struct {
 	Submissions int // entregas
 	Files int // adjuntos registrados
 	MissingFiles int // adjuntos registrados que no estan en disco
+	Notices int // avisos en la base del servicio de avisos, -1 si el respaldo no la trae
 }
 
 // texto del resumen para la consola
 func (s Summary) String() string {
-	return fmt.Sprintf("%d usuarios, %d materias, %d entregas, %d archivos de talleres", s.Users, s.Courses, s.Submissions, s.Files)
+	out := fmt.Sprintf("%d usuarios, %d materias, %d entregas, %d archivos de talleres", s.Users, s.Courses, s.Submissions, s.Files)
+	if s.Notices >= 0 { // el respaldo trae la base de avisos
+		out += fmt.Sprintf(", %d avisos", s.Notices)
+	}
+	return out
 }
 
 // crea un respaldo de la base y los adjuntos, lo verifica y si hay claves lo cifra
-func Create(dataDir, destDir string, now time.Time, recipients []age.Recipient) (string, Summary, error) {
+func Create(dataDir, avisosDir, destDir string, now time.Time, recipients []age.Recipient) (string, Summary, error) {
 	if _, err := os.Stat(filepath.Join(dataDir, dbName)); err != nil { // revisa que exista la base
 		return "", Summary{}, fmt.Errorf("no encuentro la base: %w", err)
 	}
@@ -136,21 +141,24 @@ func Create(dataDir, destDir string, now time.Time, recipients []age.Recipient) 
 		return "", Summary{}, err
 	}
 	defer os.RemoveAll(work) // borra la carpeta temporal al terminar
+	avisosSnap := "" // vacio si no hay servicio de avisos
+	if avisosDir != "" {
+		if _, err := os.Stat(filepath.Join(avisosDir, avisosName)); err == nil { // solo si la base existe
+			avisosSnap = filepath.Join(work, avisosName)
+			if err := snapshotDB(filepath.Join(avisosDir, avisosName), avisosSnap); err != nil {
+				return "", Summary{}, fmt.Errorf("copiar la base de avisos: %w", err)
+			}
+		}
+	}
 	// copia consistente de la base aunque el servidor este escribiendo
 	snapshot := filepath.Join(work, dbName)
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, dbName)+"?mode=ro&_pragma=busy_timeout(10000)") // abre en solo lectura
-	if err != nil {
-		return "", Summary{}, err
-	}
-	_, err = db.Exec(`VACUUM INTO ?`, snapshot) // SQLite copia la base completa a otro archivo
-	db.Close()
-	if err != nil {
+	if err := snapshotDB(filepath.Join(dataDir, dbName), snapshot); err != nil {
 		return "", Summary{}, fmt.Errorf("copiar la base: %w", err)
 	}
 	// empaquetado y verificacion
 	name := filepath.Join(destDir, prefix+now.Format("20060102-150405")+suffix) // nombre con fecha y hora
 	tmp := filepath.Join(work, "respaldo"+suffix)
-	if err := writeArchive(tmp, snapshot, filepath.Join(dataDir, filesDir)); err != nil { // comprime base y adjuntos
+	if err := writeArchive(tmp, snapshot, avisosSnap, filepath.Join(dataDir, filesDir)); err != nil { // comprime las bases y los adjuntos
 		return "", Summary{}, err
 	}
 	summary, err := Verify(tmp, nil) // extrae y revisa antes de darlo por bueno
@@ -171,8 +179,19 @@ func Create(dataDir, destDir string, now time.Time, recipients []age.Recipient) 
 	return name, summary, nil
 }
 
-// escribe un tar.gz con la copia de la base y la carpeta de adjuntos
-func writeArchive(path, snapshot, files string) error {
+// copia una base SQLite a otro archivo aunque el servicio este escribiendo
+func snapshotDB(src, dst string) error {
+	db, err := sql.Open("sqlite", "file:"+src+"?mode=ro&_pragma=busy_timeout(10000)") // abre en solo lectura
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`VACUUM INTO ?`, dst) // SQLite copia la base completa a otro archivo
+	return err
+}
+
+// escribe un tar.gz con la copia de la base, la de avisos si hay y la carpeta de adjuntos
+func writeArchive(path, snapshot, avisosSnap, files string) error {
 	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -180,6 +199,9 @@ func writeArchive(path, snapshot, files string) error {
 	gz := gzip.NewWriter(out) // compresion
 	tw := tar.NewWriter(gz) // empaquetado
 	err = addFile(tw, snapshot, dbName) // primero la base
+	if err == nil && avisosSnap != "" { // la base de avisos si se respaldo
+		err = addFile(tw, avisosSnap, avisosName)
+	}
 	if err == nil {
 		err = filepath.WalkDir(files, func(p string, d fs.DirEntry, err error) error { // recorre los adjuntos
 			if errors.Is(err, fs.ErrNotExist) && p == files { // todavia no hay adjuntos
@@ -227,7 +249,7 @@ func safeName(name string) (string, error) {
 	if name == "" || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) { // evita rutas absolutas o con .. para escribir fuera
 		return "", fmt.Errorf("ruta no permitida en el respaldo: %q", name)
 	}
-	if clean != dbName && !strings.HasPrefix(clean, filesDir+string(filepath.Separator)) { // solo la base y los adjuntos
+	if clean != dbName && clean != avisosName && !strings.HasPrefix(clean, filesDir+string(filepath.Separator)) { // solo las bases y los adjuntos
 		return "", fmt.Errorf("archivo inesperado en el respaldo: %q", name)
 	}
 	return clean, nil
@@ -291,7 +313,10 @@ func Extract(archive, dir string, ids []age.Identity) error {
 
 // revisa la integridad de la base de una carpeta y cuenta lo que contiene
 func Inspect(dataDir string) (Summary, error) {
-	var s Summary
+	s := Summary{Notices: -1} // sin base de avisos hasta que se encuentre
+	if err := inspectAvisos(filepath.Join(dataDir, avisosName), &s); err != nil {
+		return s, err
+	}
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, dbName)+"?mode=ro") // abre en solo lectura
 	if err != nil {
 		return s, err
@@ -324,6 +349,23 @@ func Inspect(dataDir string) (Summary, error) {
 		}
 	}
 	return s, rows.Err()
+}
+
+// revisa la base de avisos si existe y cuenta sus avisos
+func inspectAvisos(path string, s *Summary) error {
+	if _, err := os.Stat(path); err != nil { // el respaldo no trae avisos
+		return nil
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var check string
+	if err := db.QueryRow(`PRAGMA integrity_check`).Scan(&check); err != nil || check != "ok" { // SQLite revisa que la base no este dañada
+		return fmt.Errorf("la base de avisos está dañada: %v %s", err, check)
+	}
+	return db.QueryRow(`SELECT COUNT(*) FROM notifications`).Scan(&s.Notices)
 }
 
 // extrae un respaldo en una carpeta temporal y revisa que este completo

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
-
 	"filippo.io/age"
 	"github.com/marlon/edu-trace/internal/backup"
 )
@@ -31,6 +30,7 @@ func main() {
 	// lectura de las opciones de la linea de comandos
 	keepDefault, _ := strconv.Atoi(env("BACKUP_KEEP", "14")) // cuantos respaldos se guardan por defecto
 	dataDir := flag.String("datos", env("DATA_DIR", "data"), "carpeta de datos de EduTrace") // carpeta que se respalda
+	avisosDir := flag.String("avisos", os.Getenv("AVISOS_DATA_DIR"), "carpeta de datos del servicio de avisos, vacio si no se usa") // base de avisos que va en el mismo respaldo
 	destDir := flag.String("destino", env("BACKUP_DIR", "respaldos"), "carpeta donde se guardan los respaldos") // carpeta donde quedan los respaldos
 	keep := flag.Int("conservar", keepDefault, "cuántos respaldos guardar (los más antiguos se borran)") // limite de respaldos guardados
 	recipient := flag.String("destinatario", os.Getenv("BACKUP_RECIPIENT"), "clave pública age (age1…) con la que se cifran los respaldos") // clave publica para cifrar
@@ -78,7 +78,7 @@ func main() {
 			fail("BACKUP_RECIPIENT no es una clave pública age válida: %v", err)
 		}
 		start := time.Now() // inicio del cronometro
-		path, s, err := backup.Create(*dataDir, *destDir, start, recipients) // crea el respaldo comprimido y cifrado
+		path, s, err := backup.Create(*dataDir, *avisosDir, *destDir, start, recipients) // crea el respaldo comprimido y cifrado
 		if err != nil {
 			fail("no se pudo crear el respaldo: %v", err)
 		}

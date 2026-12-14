@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/marlon/edu-trace/internal/advices"
 	"github.com/marlon/edu-trace/internal/auth"
 )
 
@@ -43,7 +44,7 @@ func TestBackupAndRestore(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "data")
 	store := seed(t, data)
 	dest := filepath.Join(t.TempDir(), "respaldos")
-	path, _, err := Create(data, dest, time.Date(2026, 11, 1, 2, 30, 0, 0, time.UTC), nil)
+	path, _, err := Create(data, "", dest, time.Date(2026, 11, 1, 2, 30, 0, 0, time.UTC), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestEncryptedBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	dest := t.TempDir()
-	path, summary, err := Create(data, dest, time.Now(), recipients)
+	path, summary, err := Create(data, "", dest, time.Now(), recipients)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,5 +171,37 @@ func TestEncryptedBackup(t *testing.T) {
 	}
 	if list, _ := List(dest); len(list) != 1 {
 		t.Fatalf("los respaldos cifrados cuentan para la rotación: %v", list)
+	}
+}
+
+func TestBackupIncludesAvisos(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	seed(t, data).Close()
+	avisosDir := filepath.Join(t.TempDir(), "data-avisos")
+	av, err := advices.OpenStore(avisosDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := av.SetEmail("u1", false); err != nil { // deja un destinatario guardado
+		t.Fatal(err)
+	}
+	av.Close()
+	dest := filepath.Join(t.TempDir(), "respaldos")
+	path, s, err := Create(data, avisosDir, dest, time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Notices != 0 || !strings.Contains(s.String(), "0 avisos") {
+		t.Fatalf("el resumen cuenta la base de avisos: %+v", s)
+	}
+	out := filepath.Join(t.TempDir(), "restaurado")
+	if err := Extract(path, out, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "avisos.db")); err != nil {
+		t.Fatalf("el respaldo trae la base de avisos: %v", err)
+	}
+	if path, s, err = Create(data, "", dest, time.Now().Add(time.Second), nil); err != nil || s.Notices != -1 || strings.Contains(s.String(), "avisos") {
+		t.Fatalf("sin servicio de avisos el respaldo es como antes: %v %+v", err, s)
 	}
 }
