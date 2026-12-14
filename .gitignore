@@ -32,3 +32,5 @@ docs/proyecto/*.synctex.gz
 
 # Bot de Telegram: herramienta local, fuera del repo
 /telegram_bot/
+# base del servicio de avisos (nombres y correos)
+data-avisos/

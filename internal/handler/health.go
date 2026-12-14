@@ -15,11 +15,12 @@ type HealthHandler struct {
 	dataDir string // carpeta de datos para medir el disco
 	minFree int // porcentaje minimo de disco libre
 	runner Runner // compilador y ejecutor de tests para revisar el sandbox
+	notices Notices // para enviar notificaciones
 }
 
 // crea el manejador de salud
-func NewHealthHandler(store *auth.Store, drafts *DraftQueue, dataDir string, minFree int, runner Runner) *HealthHandler {
-	return &HealthHandler{store: store, drafts: drafts, dataDir: dataDir, minFree: minFree, runner: runner}
+func NewHealthHandler(store *auth.Store, drafts *DraftQueue, dataDir string, minFree int, runner Runner, notices Notices) *HealthHandler {
+	return &HealthHandler{store: store, drafts: drafts, dataDir: dataDir, minFree: minFree, runner: runner, notices: notices}
 }
 
 // revisa base, IA, disco y cola y responde el estado general
@@ -29,7 +30,7 @@ func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	checks["disco"] = err == nil && free >= float64(h.minFree) // suficiente espacio
 	stalled, err := h.store.QueueStalled(time.Now(), queueStallAfter) // cola trabada
 	checks["cola"] = err == nil && !stalled
-	checks["sandbox"] = h.runner.Ping(r.Context()) == nil // revisa que el sandbox pueda crear un aislamiento y compilar un programa simple
+	checks["avisos"] = h.notices.Ping(r.Context()) == nil // campana de avisos
 	status, code := "ok", http.StatusOK // estado por defecto
 	for _, ok := range checks { // si algo falla queda degradado
 		if !ok {

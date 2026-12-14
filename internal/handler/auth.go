@@ -22,14 +22,16 @@ type AuthHandler struct {
 	store *auth.Store // base de datos
 	cfg *config.Config // configuracion, para el codigo docente y la cookie
 	limiter *auth.LoginLimiter // limite de intentos fallidos por IP
+	notices Notices // avisos para exportar datos
 }
 
 // crea el manejador con un limite de 10 fallos cada 15 minutos
-func NewAuthHandler(store *auth.Store, cfg *config.Config) *AuthHandler {
+func NewAuthHandler(store *auth.Store, cfg *config.Config, notices Notices) *AuthHandler {
 	return &AuthHandler{
 		store: store,
 		cfg: cfg,
 		limiter: auth.NewLoginLimiter(10, 15*time.Minute),
+		notices: notices,
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/marlon/edu-trace/internal/advices"
 	"github.com/marlon/edu-trace/internal/ai"
 	"github.com/marlon/edu-trace/internal/ai_service"
 	"github.com/marlon/edu-trace/internal/auth"
@@ -27,6 +28,8 @@ var _ handler.Runner = (*compiler.Compiler)(nil) // asegurando que compiler.Comp
 var _ handler.Runner = (*sandbox.Client)(nil) // asegurando que el cliente del servicio sandbox implementa la interfaz Runner
 var _ handler.Assistant = (*ai.OllamaClient)(nil) // asegurando que ai.OllamaClient implementa la interfaz Assistant
 var _ handler.Assistant = (*aiservice.Client)(nil) // asegurando que el cliente del servicio de IA implementa la interfaz Assistant
+var _ handler.Notices = (*handler.LocalNotices)(nil) // asegurando que los avisos locales implementan la interfaz Notices
+var _ handler.Notices = (*advices.Client)(nil) // asegurando que el cliente del servicio de avisos implementa la interfaz Notices
 
 // punto de entrada del backend, arma todas las piezas y levanta el servidor HTTP
 func main() {
@@ -87,15 +90,27 @@ func main() {
 	defer stopWorker()                                                                                                                 // detiene los trabajos al salir de main
 	go drafts.Run(workerCtx)                                                                                                           // arranca la cola en su propia goroutine
 	mailCfg := mail.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom} // datos del servidor de correo
-	go handler.NewMailer(store, mailCfg, cfg.PublicURL).Run(workerCtx) // envio periodico de avisos por correo
-	go outbox.New(store, store).Run(workerCtx) // entrega los eventos del outbox a la campana de avisos
+	// avisos en la base del core o en el servicio de avisos
+	var notices handler.Notices // campana de avisos
+	var sink outbox.Sink // destino de los eventos del outbox
+	if cfg.AvisosURL != "" { // los avisos y el correo viven en otro proceso
+		client := advices.NewClient(cfg.AvisosURL, cfg.AvisosToken) // cliente HTTP del servicio de avisos
+		if err := client.Ping(context.Background()); err != nil { // solo avisa, el outbox guarda los eventos hasta que vuelva
+			slog.Warn("el servicio de avisos no responde; los avisos esperan en el outbox hasta que vuelva", "url", cfg.AvisosURL, "error", err)
+		}
+		notices, sink = client, advicesSink{client: client, store: store}
+	} else {
+		notices, sink = handler.NewLocalNotices(store, mailCfg.Enabled()), store // la campana sigue en la base del core
+		go mail.NewDigest(store, mailCfg, cfg.PublicURL).Run(workerCtx) // envio periodico de avisos por correo
+	}
+	go outbox.New(store, sink).Run(workerCtx) // entrega los eventos del outbox a la campana de avisos
 	if cfg.RetentionDays > 0 {                                                                                                         // solo borra datos si hay plazo de conservacion
 		go purgeLoop(workerCtx, store) // borrado periodico de datos vencidos
 	} else {
 		slog.Warn("RETENTION_DAYS=0: los datos de los periodos cerrados no se borran automáticamente")
 	}
 
-	router := handler.NewRouter(cfg, runner, assistant, store, drafts, mailCfg.Enabled()) // registra todas las rutas y middlewares
+	router := handler.NewRouter(cfg, runner, assistant, store, drafts, notices) // registra todas las rutas y middlewares
 
 	// configuracion del servidor HTTP
 	srv := &http.Server{
@@ -132,6 +147,7 @@ func main() {
 		"ollama_model", cfg.OllamaModel,
 		"ollama_enabled", assistant != nil,
 		"ia_url", cfg.IAURL, // vacio si usa Ollama directo
+		"avisos_url", cfg.AvisosURL, // vacio si los avisos estan en la base del core
 	)
 
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed { // bloquea aqui mientras el servidor atiende peticiones
@@ -163,4 +179,18 @@ func purgeLoop(ctx context.Context, store *auth.Store) {
 		case <-ticker.C: // pasaron 6 horas, se repite el borrado
 		}
 	}
+}
+
+// adapta el cliente del servicio de avisos al destino del outbox
+type advicesSink struct {
+	client *advices.Client // cliente del servicio
+	store *auth.Store // para marcar el evento como entregado
+}
+
+// manda el evento al servicio y lo marca como entregado, si se cae entre los dos pasos se reenvia y el servicio no lo duplica
+func (a advicesSink) Deliver(ctx context.Context, it auth.OutboxItem) error {
+	if err := a.client.Send(ctx, it.ID, it.Topic, it.Payload); err != nil { // queda en el outbox y se reintenta
+		return err
+	}
+	return a.store.MarkOutboxSent(it.ID)
 }

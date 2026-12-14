@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"github.com/marlon/edu-trace/internal/model"
 )
 
 const PrivacyVersion = "2026-11" // version vigente de la politica de datos, si cambia se pide aceptarla de nuevo
@@ -68,7 +69,10 @@ func deleteUser(q querier, userID string) error {
 			return err
 		}
 	}
-	return affected(q.Exec(`DELETE FROM users WHERE id = ?`, userID)) // el borrado en cascada elimina sesiones, entregas y avisos
+	if err := affected(q.Exec(`DELETE FROM users WHERE id = ?`, userID)); err != nil { // el borrado en cascada elimina sesiones, entregas y avisos	
+		return err
+	}
+	return enqueue(q, model.TopicUserDeleted, model.UserDeletedEvent{UserID: userID}, time.Now()) // el servicio de avisos borra lo suyo en la misma transaccion
 }
 
 // datos de la cuenta en la exportacion de datos personales
@@ -189,6 +193,11 @@ func (s *Store) ExportData(u *User) (*DataExport, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// todos los avisos del usuario, lo usa la exportacion cuando los avisos estan en la base del core
+func (s *Store) ExportNotifications(userID string) ([]Notification, error) {
+	return exportNotifications(s.db, userID)
 }
 
 // todos los avisos del usuario

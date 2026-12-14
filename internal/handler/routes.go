@@ -10,9 +10,9 @@ import (
 )
 
 // registra todas las rutas de la API con sus permisos y aplica los middlewares
-func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.Store, drafts *DraftQueue, mailOn bool) http.Handler {
+func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.Store, drafts *DraftQueue, notices Notices) http.Handler {
 	mux := http.NewServeMux() // enrutador de Go con metodo y parametros en la ruta
-	authH := NewAuthHandler(store, cfg) // manejador de cuentas
+	authH := NewAuthHandler(store, cfg, notices) // manejador de cuentas
 	compileFlight := auth.NewSingleFlight() // una compilacion a la vez por usuario
 	feedbackFlight := auth.NewSingleFlight() // un pedido a la IA a la vez por usuario
 	var aiLimit *auth.LoginLimiter // limite de pedidos a la IA por hora
@@ -20,7 +20,7 @@ func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.St
 		aiLimit = auth.NewLoginLimiter(cfg.AIRequestsPerHour, time.Hour)
 	}
 
-	mux.Handle("GET /api/health", NewHealthHandler(store, drafts, cfg.DataDir, cfg.DiskMinFreePercent, comp)) // estado del servidor para el monitoreo
+	mux.Handle("GET /api/health", NewHealthHandler(store, drafts, cfg.DataDir, cfg.DiskMinFreePercent, comp,notices)) // estado del servidor para el monitoreo
 
 	// Auth
 	mux.HandleFunc("POST /api/auth/register", authH.Register) // crear cuenta
@@ -35,11 +35,10 @@ func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.St
 	mux.Handle("GET /api/auth/export", auth.RequireAuth(store, http.HandlerFunc(authH.Export))) // descargar los datos personales
 	mux.Handle("POST /api/auth/delete", auth.RequireAuth(store, http.HandlerFunc(authH.DeleteAccount))) // borrar la cuenta
 
-	notices := NewNotificationsHandler(store, mailOn) // manejador de avisos
-	mux.Handle("GET /api/notifications", auth.RequireAuth(store, http.HandlerFunc(notices.List))) // avisos de la campana
-	mux.Handle("POST /api/notifications/read", auth.RequireAuth(store, http.HandlerFunc(notices.Read))) // marcar avisos como leidos
-	mux.Handle("PUT /api/notifications/email", auth.RequireAuth(store, http.HandlerFunc(notices.SetEmail))) // activar o desactivar avisos por correo
-
+	noticesH := NewNotificationsHandler(notices) // manejador de avisos
+	mux.Handle("GET /api/notifications", auth.RequireAuth(store, http.HandlerFunc(noticesH.List))) // avisos de la campana
+	mux.Handle("POST /api/notifications/read", auth.RequireAuth(store, http.HandlerFunc(noticesH.Read))) // marcar avisos como leidos
+	mux.Handle("PUT /api/notifications/email", auth.RequireAuth(store, http.HandlerFunc(noticesH.SetEmail))) // activar o desactivar avisos por correo
 	// docente y sus clases
 	classes := NewClassesHandler(store, comp, drafts) // manejador de materias, clases y entregas
 	teacher := func(f http.HandlerFunc) http.Handler { return auth.RequireRole(store, auth.RoleTeacher, f) } // atajo para rutas solo de profesor

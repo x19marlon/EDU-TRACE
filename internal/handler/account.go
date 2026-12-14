@@ -159,6 +159,10 @@ func (h *AuthHandler) Export(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err, "exportar tus datos")
 		return
 	}
+	if data.Notifications, err = h.notices.Export(r.Context(),user.ID); err != nil { // los avisos pueden estar en el servicio de avisos
+		writeStoreErr(w,err, "exportar tus avisos")
+		return
+	}
 	slog.Info("personal data exported", "user_id", user.ID)
 	w.Header().Set("Content-Disposition", `attachment; filename="edutrace-mis-datos.json"`) // el navegador lo descarga
 	w.Header().Set("Cache-Control", "no-store") // no se guarda en cache

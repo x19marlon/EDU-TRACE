@@ -2,8 +2,11 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
+	"errors"
+	"github.com/marlon/edu-trace/internal/model"
 )
 
 // evento pendiente de la tabla outbox
@@ -13,26 +16,30 @@ type OutboxItem struct {
 	Payload []byte // datos del evento en JSON
 }
 
-// aviso guardado en el outbox antes de llegar a la campana
-type NoticeEvent struct {
-	UserID string `json:"user_id"` // destinatario
-	Kind string `json:"kind"` // tipo de aviso
-	Title string `json:"title"` // texto
-	Link string `json:"link,omitempty"` // pagina a la que lleva
-	CreatedAt time.Time `json:"created_at"` // fecha de la accion que genero el aviso
-}
 
-// guarda el aviso en el outbox dentro de la misma transaccion de la accion
+// guarda el aviso en el outbox dentro de la misma transaccion de la accion, con nombre y correo para el servicio de avisos
 func notify(q querier, userID, kind, title, link string) error {
 	if userID == "" { // sin destinatario no hay aviso
 		return nil
 	}
-	ev := NoticeEvent{UserID: userID, Kind: kind, Title: truncateText(title, maxNoticeTitle), Link: link, CreatedAt: time.Now()} // evento con el texto recortado
+	ev := model.NoticeEvent{UserID: userID, Kind: kind, Title: truncateText(title, maxNoticeTitle), Link: link, CreatedAt: time.Now()} // evento con el texto recortado
+	err := q.QueryRow(`SELECT name, email FROM users WHERE id = ?`, userID).Scan(&ev.Name, &ev.Email) // datos para el correo
+	if errors.Is(err, sql.ErrNoRows) { // el usuario ya no existe, no hay a quien avisar
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return enqueue(q, model.TopicNotice, ev, ev.CreatedAt)
+}
+
+// guarda un evento en el outbox, queda pendiente hasta que el dispatcher lo entregue
+func enqueue(q querier, topic string, ev any, at time.Time) error {
 	payload, err := json.Marshal(ev) // evento a JSON
 	if err != nil {
 		return err
 	}
-	_, err = q.Exec(`INSERT INTO outbox (topic, payload, created_at) VALUES ('notice', ?, ?)`, string(payload), fmtTime(ev.CreatedAt)) // queda pendiente hasta que el dispatcher lo entregue
+	_, err = q.Exec(`INSERT INTO outbox (topic, payload, created_at) VALUES (?, ?, ?)`, topic, string(payload), fmtTime(at))
 	return err
 }
 
@@ -62,8 +69,11 @@ func (s *Store) MarkOutboxSent(id int64) error {
 
 // entrega un evento: crea el aviso en la campana y lo marca como enviado en la misma transaccion
 func (s *Store) Deliver(ctx context.Context, it OutboxItem) error {
-	var ev NoticeEvent
-	if it.Topic != "notice" || json.Unmarshal(it.Payload, &ev) != nil { // evento desconocido o dañado, se marca para no trabar la cola
+	if it.Topic != model.TopicNotice { // borrado de cuenta o evento desconocido
+		return s.MarkOutboxSent(it.ID)
+	}
+	var ev model.NoticeEvent
+	if json.Unmarshal(it.Payload, &ev) != nil { // evento dañado, se marca para no trabar la cola
 		return s.MarkOutboxSent(it.ID)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

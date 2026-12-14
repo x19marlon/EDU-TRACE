@@ -47,6 +47,10 @@ type Config struct {
 	IAToken string // clave compartida entre el core y el servicio de IA
 	IAHost string // direccion donde escucha el servicio de IA
 	IAPort string // puerto del servicio de IA
+	AvisosURL string // direccion del servicio de avisos, vacio guarda los avisos en la base del core
+	AvisosToken string // clave compartida entre el core y el servicio de avisos
+	AvisosHost string // direccion donde escucha el servicio de avisos
+	AvisosPort string // puerto del servicio de avisos
 }
 
 // Load reads configuration from environment variables with defaults.
@@ -89,6 +93,10 @@ func Load() *Config {
 		IAToken: os.Getenv("IA_TOKEN"),
 		IAHost: envOrDefault("IA_HOST", "127.0.0.1"), // solo la maquina local
 		IAPort: envOrDefault("IA_PORT", "8091"),
+		AvisosURL: strings.TrimRight(os.Getenv("AVISOS_URL"), "/"), // sin barra final
+		AvisosToken: os.Getenv("AVISOS_TOKEN"),
+		AvisosHost: envOrDefault("AVISOS_HOST", "127.0.0.1"), // solo la maquina local
+		AvisosPort: envOrDefault("AVISOS_PORT", "8092"),
 	}
 }
 

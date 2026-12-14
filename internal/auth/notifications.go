@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"github.com/marlon/edu-trace/internal/model"
+	"github.com/marlon/edu-trace/internal/mail"
 )
 
 // tipos de aviso y limites
@@ -22,31 +24,12 @@ const (
 )
 
 // aviso de la campana
-type Notification struct {
-	ID int64 `json:"id"` // numero
-	Kind string `json:"kind"` // tipo
-	Title string `json:"title"` // texto
-	Link string `json:"link,omitempty"` // pagina a la que lleva
-	CreatedAt time.Time `json:"created_at"` // fecha
-	ReadAt *time.Time `json:"read_at,omitempty"` // cuando se leyo
-}
 
-// avisos del usuario para la campana
-type NotificationList struct {
-	Items []Notification `json:"items"` // ultimos avisos
-	Unread int `json:"unread"` // sin leer
-	Email bool `json:"email"` // recibe avisos por correo
-}
+type Notification = model.Notification // aviso campana
+type NotificationList = model.NotificationList // lista de avisos
+type PendingEmail = mail.Pending // aviso que falta enviar por correo
 
-// aviso que falta enviar por correo
-type PendingEmail struct {
-	ID int64 // numero del aviso
-	UserID string // destinatario
-	Name string // nombre
-	Email string // correo
-	Title string // texto
-	Link string // enlace
-}
+
 
 // Notify crea un aviso para un usuario; úsalo desde fuera del paquete cuando no hay transacción abierta.
 func (s *Store) Notify(userID, kind, title, link string) error {
