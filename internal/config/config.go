@@ -45,6 +45,8 @@ type Config struct {
 	SandboxPort string // puerto del sandbox para el monitoreo
 	IAURL string // direccion del servicio de IA, vacio usa Ollama directo desde el backend
 	IAToken string // clave compartida entre el core y el servicio de IA
+	DatabaseURL string // direccion de la base de datos
+	AvisosDatabaseURL string // direccion de la base de datos de avisos
 	IAHost string // direccion donde escucha el servicio de IA
 	IAPort string // puerto del servicio de IA
 	AvisosURL string // direccion del servicio de avisos, vacio guarda los avisos en la base del core
@@ -97,6 +99,8 @@ func Load() *Config {
 		AvisosToken: envTrim("AVISOS_TOKEN"),
 		AvisosHost: envOrDefault("AVISOS_HOST", "127.0.0.1"), // solo la maquina local
 		AvisosPort: envOrDefault("AVISOS_PORT", "8092"),
+		DatabaseURL: envTrim("DATABASE_URL"),
+		AvisosDatabaseURL: envTrim("AVISOS_DATABASE_URL"),
 	}
 }
 

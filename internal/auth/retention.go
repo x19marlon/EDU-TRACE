@@ -67,7 +67,7 @@ func (s *Store) CloseCourse(teacherID, courseID string) (*time.Time, error) {
 	defer tx.Rollback()
 	var name string
 	var closed sql.NullString // fecha de cierre actual
-	err = tx.QueryRow(`SELECT name, closed_at FROM courses WHERE id = ? AND id IN (SELECT course_id FROM course_staff WHERE teacher_id = ?)`, courseID, teacherID).Scan(&name, &closed) // la materia debe ser del profesor
+	err = tx.QueryRow(`SELECT name, closed_at FROM courses WHERE id = ? AND id IN (SELECT course_id FROM course_staff WHERE teacher_id = ?) FOR UPDATE`, courseID, teacherID).Scan(&name, &closed) // la materia debe ser del profesor, y la fila queda bloqueada hasta cerrar
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -77,7 +77,7 @@ func (s *Store) CloseCourse(teacherID, courseID string) (*time.Time, error) {
 	if closed.Valid { // ya estaba cerrada
 		return s.purgeDate(timePtr(closed)), nil
 	}
-	now := time.Now().UTC() // fecha de cierre
+	now := fmtTime(time.Now()) // fecha de cierre con la misma precision que guarda la base
 	purge := s.purgeDate(&now) // fecha de borrado
 	if _, err := tx.Exec(`UPDATE courses SET closed_at = ? WHERE id = ?`, fmtTime(now), courseID); err != nil { // marca el cierre
 		return nil, err

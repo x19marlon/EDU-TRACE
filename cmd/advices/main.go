@@ -20,26 +20,13 @@ var _ mail.Queue = (*advices.Store)(nil)
 // servicio de avisos: guarda la campana y manda los correos, sin acceso a la base del core
 func main() {
 	cfg := config.Load() // usa AVISOS_*, SMTP_* y PUBLIC_URL
-	dir := os.Getenv("AVISOS_DATA_DIR") // carpeta propia, nunca la del core
-	if dir == "" {
-		dir = "data-avisos"
-	}
-	store, err := advices.OpenStore(dir)
+	store, err := advices.OpenStore(cfg.AvisosDatabaseURL) // base propia, nunca la del core
 	if err != nil {
 		slog.Error("no se pudo abrir la base de avisos", "error", err)
 		os.Exit(1)
 	}
 	defer store.Close()
 
-	if len(os.Args) == 3 && os.Args[1] == "importar" { // migracion de una sola vez: go run ./cmd/advices importar data/edutrace.db
-		n, err := store.Import(context.Background(), os.Args[2])
-		if err != nil {
-			slog.Error("importar avisos del core", "error", err)
-			os.Exit(1)
-		}
-		slog.Info("avisos importados", "avisos", n)
-		return
-	}
 	if cfg.AvisosToken == "" { // sin clave cualquiera en la maquina podria leer los avisos
 		slog.Error("AVISOS_TOKEN vacío: el servicio no arranca sin clave")
 		os.Exit(1)
@@ -67,7 +54,7 @@ func main() {
 		defer cancel()
 		srv.Shutdown(sctx)
 	}()
-	slog.Info("EDU-TRACE avisos starting", "addr", srv.Addr, "data_dir", dir, "mail", mailCfg.Enabled())
+	slog.Info("EDU-TRACE avisos starting", "addr", srv.Addr, "mail", mailCfg.Enabled())
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)

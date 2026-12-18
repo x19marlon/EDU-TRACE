@@ -1,6 +1,7 @@
 package advices
 
 import (
+	"github.com/marlon/edu-trace/internal/pgdb/pgtest"
 	"context"
 	"encoding/json"
 	"net/http/httptest"
@@ -12,7 +13,7 @@ import (
 // levanta el servicio con una base temporal y devuelve el cliente y la base
 func setup(t *testing.T) (*Client, *Store) {
 	t.Helper()
-	s, err := OpenStore(t.TempDir())
+	s, err := OpenStore(pgtest.NewDB(t))
 	if err != nil {
 		t.Fatal(err)
 	}

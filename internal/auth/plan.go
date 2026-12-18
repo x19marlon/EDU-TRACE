@@ -82,7 +82,7 @@ func (s *Store) ReviewPlan(teacherID, groupID string) (*ReviewPlan, error) {
 	}
 	rows, err := s.db.Query(`SELECT s.student_id, s.assignment_id, s.success, s.run_error != '' OR s.exit_code != 0, s.lines,
 			(SELECT COUNT(*) FROM submission_tests st WHERE st.submission_id = s.id),
-			(SELECT COALESCE(SUM(st.passed), 0) FROM submission_tests st WHERE st.submission_id = s.id),
+			(SELECT COUNT(*) FILTER (WHERE st.passed) FROM submission_tests st WHERE st.submission_id = s.id),
 			COALESCE(r.status, ''), r.ai_minutes, COALESCE(r.review_ms, 0)
 		FROM submissions s LEFT JOIN reviews r ON r.submission_id = s.id
 		WHERE s.group_id = ? AND s.kind = 'official' AND s.assignment_id IS NOT NULL

@@ -1,0 +1,23 @@
+# PostgreSQL de desarrollo
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: edutrace-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:-edutrace} # clave del administrador
+      EDUTRACE_DB_PASSWORD: ${EDUTRACE_DB_PASSWORD:-edutrace-dev} # clave del usuario del core
+      AVISOS_DB_PASSWORD: ${AVISOS_DB_PASSWORD:-avisos-dev} # clave del usuario de avisos
+    ports:
+      - "127.0.0.1:5432:5432" 
+    volumes:
+      - edutrace-pg:/var/lib/postgresql/data # los datos sobreviven al contenedor
+      - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro # crea bases y usuarios la primera vez
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  edutrace-pg:

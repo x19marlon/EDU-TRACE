@@ -143,7 +143,7 @@ func (s *Store) CloneCourse(teacherID, courseID, name string, closeOld bool) (st
 		return fail(err)
 	}
 	if _, err := tx.Exec(`INSERT INTO course_raes (id, course_id, code, description, position, created_at)
-		SELECT lower(hex(randomblob(12))), ?, code, description, position, ? FROM course_raes WHERE course_id = ?`, newID, now, courseID); err != nil { // copia los RAE con ids nuevos
+		SELECT substr(md5(random()::text || clock_timestamp()::text), 1, 24), ?, code, description, position, ? FROM course_raes WHERE course_id = ?`, newID, now, courseID); err != nil { // copia los RAE con ids nuevos
 		return fail(err)
 	}
 
@@ -205,9 +205,9 @@ func (s *Store) CloneCourse(teacherID, courseID, name string, closeOld bool) (st
 		}
 		for _, stmt := range []string{ // copia casos de prueba y criterios con ids nuevos
 			`INSERT INTO assignment_tests (id, assignment_id, position, name, stdin, expected, match, hidden)
-				SELECT lower(hex(randomblob(12))), ?, position, name, stdin, expected, match, hidden FROM assignment_tests WHERE assignment_id = ?`,
+				SELECT substr(md5(random()::text || clock_timestamp()::text), 1, 24), ?, position, name, stdin, expected, match, hidden FROM assignment_tests WHERE assignment_id = ?`,
 			`INSERT INTO assignment_criteria (id, assignment_id, position, name, points)
-				SELECT lower(hex(randomblob(12))), ?, position, name, points FROM assignment_criteria WHERE assignment_id = ?`,
+				SELECT substr(md5(random()::text || clock_timestamp()::text), 1, 24), ?, position, name, points FROM assignment_criteria WHERE assignment_id = ?`,
 		} {
 			if _, err := tx.Exec(stmt, a.newID, a.oldID); err != nil { // ejecuta cada copia
 				return fail(err)

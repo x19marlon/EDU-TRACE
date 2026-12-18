@@ -1,10 +1,10 @@
 package auth
 
 import (
+	"github.com/marlon/edu-trace/internal/pgdb/pgtest"
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +19,7 @@ func mustNoErr(t *testing.T, err error) {
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := OpenStore(t.TempDir(), time.Hour)
+	s, err := OpenStore(pgtest.NewDB(t), t.TempDir(), time.Hour)
 	mustNoErr(t, err)
 	t.Cleanup(func() { s.Close() })
 	return s
@@ -258,84 +258,6 @@ func TestStoreFlow(t *testing.T) {
 	mustNoErr(t, s.AddSubmission(withTaller))
 	if full, _ := s.SubmissionForTeacher(prof.ID, withTaller.ID); full.AssignmentID != a.ID {
 		t.Fatalf("envío con taller: %+v", full.SubmissionMeta)
-	}
-}
-
-func TestImportLegacyJSON(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Now().UTC()
-	hash, _ := HashPassword("password123")
-	grade := 4.5
-	legacy := legacyData{
-		Users: map[string]*User{
-			"t1": {ID: "t1", Name: "Profe", Email: "p@u.edu", Role: RoleTeacher, PasswordHash: hash, CreatedAt: now},
-			"s1": {ID: "s1", Name: "Ana", Email: "a@u.edu", Role: RoleStudent, PasswordHash: hash, CreatedAt: now,
-				Activity: Activity{Compiles: 3, LastActiveAt: now}},
-		},
-		Sessions: map[string]*legacySession{
-			hashToken("vigente"): {UserID: "s1", ExpiresAt: now.Add(time.Hour)},
-			hashToken("vencida"): {UserID: "s1", ExpiresAt: now.Add(-time.Hour)},
-		},
-		Courses: map[string]*Course{"c1": {ID: "c1", TeacherID: "t1", Name: "Prog I", CreatedAt: now}},
-		Groups: map[string]*Group{"g1": {ID: "g1", CourseID: "c1", Name: "G1", JoinCode: "ABC234", StudentIDs: []string{"s1"}, CreatedAt: now}},
-		Assignments: map[string]*Assignment{"a1": {ID: "a1", GroupID: "g1", Title: "T", Statement: "E", CreatedAt: now, Files: []AssignmentFile{{ID: "f1", Name: "x.txt", Size: 1}}}},
-		Submissions: map[string]*SubmissionMeta{
-			"sub1": {ID: "sub1", Kind: "", GroupID: "g1", AssignmentID: "a1", StudentID: "s1", CreatedAt: now, Success: true, Lines: 1},
-			"sub2": {ID: "sub2", Kind: KindAttempt, GroupID: "g1", StudentID: "s1", CreatedAt: now.Add(-time.Minute), Lines: 1},
-			"lost": {ID: "lost", GroupID: "g1", StudentID: "s1", CreatedAt: now}, // sin archivo: se omite
-		},
-		Reviews: map[string]*Review{"sub1": {SubmissionID: "sub1", TeacherID: "t1", Feedback: "bien", Grade: &grade,
-			Status: ReviewReturned, ReturnedAt: &now, UpdatedAt: now}},
-	}
-	raw, _ := json.Marshal(legacy)
-	mustNoErr(t, os.WriteFile(filepath.Join(dir, "edutrace.json"), raw, 0o600))
-	mustNoErr(t, os.MkdirAll(filepath.Join(dir, "submissions"), 0o700))
-	for _, id := range []string{"sub1", "sub2"} {
-		body, _ := json.Marshal(Submission{SubmissionMeta: *legacy.Submissions[id], Code: "codigo " + id})
-		mustNoErr(t, os.WriteFile(filepath.Join(dir, "submissions", id+".json"), body, 0o600))
-	}
-
-	s, err := OpenStore(dir, time.Hour)
-	mustNoErr(t, err)
-	if _, err := os.Stat(filepath.Join(dir, "edutrace.json.migrated")); err != nil {
-		t.Fatal("el JSON debía renombrarse a .migrated")
-	}
-	if _, err := s.Authenticate("a@u.edu", "password123"); err != nil {
-		t.Fatalf("login tras migrar: %v", err)
-	}
-	if u, ok := s.UserForSession("vigente"); !ok || u.ID != "s1" || u.Activity.Compiles != 3 {
-		t.Fatal("la sesión vigente debía conservarse")
-	}
-	if _, ok := s.UserForSession("vencida"); ok {
-		t.Fatal("la sesión vencida no debía migrarse")
-	}
-	all, err := s.GroupSubmissions("t1", "g1", "", "all")
-	mustNoErr(t, err)
-	if len(all) != 2 || all[0].ID != "sub1" || all[0].Kind != KindOfficial || all[0].AssignmentID != "a1" {
-		t.Fatalf("envíos migrados: %+v", all)
-	}
-	full, err := s.SubmissionForTeacher("t1", "sub2")
-	mustNoErr(t, err)
-	if full.Code != "codigo sub2" || full.Kind != KindAttempt {
-		t.Fatalf("código migrado: %+v", full)
-	}
-	if subs := s.StudentSubmissions("s1", 10); len(subs) != 1 || subs[0].Review == nil || *subs[0].Review.Grade != 4.5 {
-		t.Fatalf("revisión migrada: %+v", subs)
-	}
-	if sg := s.StudentGroups("s1"); len(sg) != 1 {
-		t.Fatal("inscripción migrada")
-	}
-	if list, _ := s.GroupAssignments("t1", "g1"); len(list) != 1 || len(list[0].Files) != 1 {
-		t.Fatalf("talleres migrados: %+v", list)
-	}
-	s.Close()
-
-	// Abrir de nuevo no vuelve a migrar ni falla.
-	s2, err := OpenStore(dir, time.Hour)
-	mustNoErr(t, err)
-	defer s2.Close()
-	if all, _ := s2.GroupSubmissions("t1", "g1", "", "all"); len(all) != 2 {
-		t.Fatalf("segunda apertura: %d envíos", len(all))
 	}
 }
 

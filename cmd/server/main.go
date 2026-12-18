@@ -60,7 +60,7 @@ func main() {
 	}
 
 	// apertura de la base de datos
-	store, err := auth.OpenStore(cfg.DataDir, cfg.SessionTTL) // abre SQLite y aplica el esquema
+	store, err := auth.OpenStore(cfg.DatabaseURL, cfg.DataDir, cfg.SessionTTL) // conecta a PostgreSQL y aplica el esquema
 	if err != nil {
 		slog.Error("no se pudo abrir el almacén de usuarios", "error", err)
 		os.Exit(1) // sin base de datos no hay servidor

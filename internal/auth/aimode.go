@@ -25,14 +25,14 @@ type AIBlock struct {
 	Evaluation *OpenEvaluation // evaluacion que bloquea, si aplica
 }
 
-const evaluationUntil = `CASE WHEN a.allow_late = 1 AND a.late_until IS NOT NULL THEN a.late_until ELSE a.due_at END` // fin real del taller, contando la entrega tardia
+const evaluationUntil = `CASE WHEN a.allow_late AND a.late_until IS NOT NULL THEN a.late_until ELSE a.due_at END` // fin real del taller, contando la entrega tardia
 
 // busca la evaluacion abierta que termina mas tarde con la condicion dada
 func openEvaluation(q querier, where string, args ...any) (*OpenEvaluation, error) {
 	var e OpenEvaluation
 	var until string
 	err := q.QueryRow(`SELECT a.title, `+evaluationUntil+` FROM assignments a
-		WHERE a.evaluation = 1 AND `+evaluationUntil+` > ? AND `+where+`
+		WHERE a.evaluation AND `+evaluationUntil+` > ? AND `+where+`
 		ORDER BY `+evaluationUntil+` DESC LIMIT 1`, append([]any{fmtTime(time.Now())}, args...)...).Scan(&e.Title, &until)
 	if errors.Is(err, sql.ErrNoRows) { // no hay evaluaciones abiertas
 		return nil, nil

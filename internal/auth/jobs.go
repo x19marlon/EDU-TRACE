@@ -40,7 +40,7 @@ func (s *Store) ResetRunningJobs() error {
 
 // toma el trabajo mas antiguo pendiente o fallido que ya pueda reintentarse
 func (s *Store) ClaimJob(retryAfter time.Duration) (*AIJob, error) {
-	tx, err := s.db.Begin() // toma y marca en una transaccion para que nadie mas lo tome
+	tx, err := s.db.Begin() // toma y marca en una transaccion; SKIP LOCKED salta los que otro ya tomo
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (s *Store) ClaimJob(retryAfter time.Duration) (*AIJob, error) {
 		JOIN class_groups g ON g.id = s.group_id
 		JOIN courses c ON c.id = g.course_id
 		WHERE j.status = 'pendiente' OR (j.status = 'error' AND j.attempts < ? AND j.finished_at < ?)
-		ORDER BY j.enqueued_at LIMIT 1`, MaxJobAttempts, fmtTime(now.Add(-retryAfter))).Scan(&j.SubmissionID, &j.TeacherID, &j.Attempts) // el mas antiguo primero
+		ORDER BY j.enqueued_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, MaxJobAttempts, fmtTime(now.Add(-retryAfter))).Scan(&j.SubmissionID, &j.TeacherID, &j.Attempts) // el mas antiguo primero
 	if errors.Is(err, sql.ErrNoRows) { // cola vacia
 		return nil, nil
 	}
@@ -72,7 +72,7 @@ func (s *Store) ClaimJob(retryAfter time.Duration) (*AIJob, error) {
 func (s *Store) FinishJob(submissionID, status, errMsg string, final bool) {
 	attempts := "attempts" // deja los intentos como estan
 	if final { // sube los intentos al maximo para que no se reintente
-		attempts = "MAX(attempts, ?)"
+		attempts = "GREATEST(attempts, ?)"
 	}
 	args := []any{status, errMsg, fmtTime(time.Now())} // estado, error y fecha
 	if final {
@@ -172,7 +172,7 @@ type QueueOverview struct {
 // resumen de la cola de todas las materias del profesor
 func (s *Store) TeacherQueue(teacherID string) (*QueueOverview, error) {
 	out := &QueueOverview{Failed: []FailedJobs{}} // lista vacia en vez de nil
-	err := s.db.QueryRow(`SELECT COALESCE(SUM(j.status = 'pendiente'), 0), COALESCE(SUM(j.status = 'procesando'), 0)
+	err := s.db.QueryRow(`SELECT COUNT(*) FILTER (WHERE j.status = 'pendiente'), COUNT(*) FILTER (WHERE j.status = 'procesando')
 		FROM ai_jobs j
 		JOIN submissions s ON s.id = j.submission_id
 		JOIN class_groups g ON g.id = s.group_id
@@ -190,7 +190,7 @@ func (s *Store) TeacherQueue(teacherID string) (*QueueOverview, error) {
 		JOIN class_groups g ON g.id = s.group_id
 		JOIN courses c ON c.id = g.course_id
 		WHERE c.id IN (SELECT course_id FROM course_staff WHERE teacher_id = ?) AND j.status = 'error' AND j.attempts >= ?
-		GROUP BY g.id ORDER BY MAX(j.finished_at) DESC`, teacherID, MaxJobAttempts)
+		GROUP BY g.id, c.name ORDER BY MAX(j.finished_at) DESC`, teacherID, MaxJobAttempts)
 	if err != nil {
 		return nil, err
 	}

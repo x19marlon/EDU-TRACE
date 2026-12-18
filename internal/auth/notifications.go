@@ -120,7 +120,7 @@ func (s *Store) SetEmailNotifications(userID string, on bool) error {
 func (s *Store) PendingEmails(createdBefore, createdAfter time.Time, limit int) ([]PendingEmail, error) {
 	rows, err := s.db.Query(`SELECT n.id, n.user_id, u.name, u.email, n.title, n.link
 		FROM notifications n JOIN users u ON u.id = n.user_id
-		WHERE n.emailed_at IS NULL AND n.read_at IS NULL AND u.email_notifications = 1
+		WHERE n.emailed_at IS NULL AND n.read_at IS NULL AND u.email_notifications
 			AND n.created_at <= ? AND n.created_at >= ?
 		ORDER BY n.user_id, n.id LIMIT ?`, fmtTime(createdBefore), fmtTime(createdAfter), limit) // ordenados por usuario para mandar un solo correo a cada uno
 	if err != nil {

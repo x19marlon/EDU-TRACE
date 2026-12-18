@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -250,48 +249,3 @@ func TestMonitorRole(t *testing.T) {
 	}
 }
 
-func TestUpgradeAddsMonitorRole(t *testing.T) {
-	dir := t.TempDir()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "edutrace.db")+"?_pragma=foreign_keys(1)")
-	mustNoErr(t, err)
-	old := strings.Replace(schemaSQL, "CHECK (role IN ('student', 'teacher', 'monitor'))", "CHECK (role IN ('student', 'teacher'))", 1)
-	if old == schemaSQL {
-		t.Fatal("no se pudo armar el esquema viejo")
-	}
-	_, err = db.Exec(old)
-	mustNoErr(t, err)
-	_, err = db.Exec(`INSERT INTO users (id, name, email, role, password_hash, created_at) VALUES ('p1', 'Profe', 'p@u.edu', 'teacher', 'x', '2026-01-01T00:00:00.000000000Z')`)
-	mustNoErr(t, err)
-	_, err = db.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('h', 'p1', '2999-01-01T00:00:00.000000000Z')`)
-	mustNoErr(t, err)
-	_, err = db.Exec(`INSERT INTO courses (id, teacher_id, name, created_at) VALUES ('c1', 'p1', 'Prog', '2026-01-01T00:00:00.000000000Z')`)
-	mustNoErr(t, err)
-	if _, err := db.Exec(`INSERT INTO users (id, name, email, role, password_hash, created_at) VALUES ('m', 'M', 'm@u.edu', 'monitor', 'x', '2026-01-01T00:00:00.000000000Z')`); err == nil {
-		t.Fatal("el esquema viejo aceptó monitor")
-	}
-	db.Close()
-
-	s, err := OpenStore(dir, time.Hour)
-	mustNoErr(t, err)
-	defer s.Close()
-	_, err = s.CreateUser("Moni", "moni@u.edu", "password123", RoleMonitor)
-	mustNoErr(t, err)
-	if len(s.TeacherCourses("p1")) != 1 {
-		t.Fatal("se perdió la materia")
-	}
-	var sessions int
-	mustNoErr(t, s.db.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&sessions))
-	if sessions != 1 {
-		t.Fatal("se perdió la sesión")
-	}
-	if _, err := s.db.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('z', 'nadie', '2999-01-01')`); err == nil {
-		t.Fatal("las claves foráneas quedaron desactivadas")
-	}
-	if _, err := s.db.Exec(`DELETE FROM users WHERE id = 'p1'`); err == nil {
-		t.Fatal("se pudo borrar un profesor con materias: las referencias a users se rompieron")
-	}
-	s.Close()
-	s2, err := OpenStore(dir, time.Hour)
-	mustNoErr(t, err)
-	s2.Close()
-}

@@ -9,11 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite" // driver SQLite en Go puro (sin CGO)
+	"github.com/marlon/edu-trace/internal/pgdb"
 )
 
 // Role identifica el tipo de cuenta.
@@ -61,28 +59,22 @@ type User struct {
 //go:embed schema.sql
 var schemaSQL string // esquema de la base embebido en el binario
 
-// Store guarda los datos en SQLite (dir/edutrace.db). Los adjuntos de los talleres
+// Store guarda los datos en PostgreSQL. Los adjuntos de los talleres
 // siguen en disco, en dir/assignments/.
 type Store struct {
-	db *sql.DB // conexion a SQLite
 	dir string // carpeta de datos
 	ttl time.Duration // duracion de las sesiones
 	retention time.Duration // tiempo que se guardan los datos de periodos cerrados
+	db *pgdb.DB // conexion a PostgreSQL
 }
 
-// OpenStore abre (o crea) la base en dir/edutrace.db. Si encuentra un edutrace.json
-// del formato anterior, lo importa una sola vez.
-func OpenStore(dir string, ttl time.Duration) (*Store, error) {
+
+// OpenStore conecta con la base del dsn y crea las tablas que falten. dir guarda los adjuntos.
+func OpenStore(dsn, dir string, ttl time.Duration) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil { // crea la carpeta de datos solo para el dueño
 		return nil, fmt.Errorf("crear directorio de datos: %w", err)
 	}
-	// foreign_keys: SQLite no valida las referencias si no se activa en cada conexión.
-	// WAL + busy_timeout: lecturas concurrentes y esperas en vez de "database is locked".
-	// _txlock=immediate: cada transacción toma el bloqueo de escritura al empezar, así
-	// dos escrituras simultáneas esperan su turno en lugar de fallar a mitad de camino.
-	dsn := "file:" + filepath.Join(dir, "edutrace.db") +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate"
-	db, err := sql.Open("sqlite", dsn) // abre la base
+	db, err := pgdb.Open(dsn) // conecta y revisa que la base responda
 	if err != nil {
 		return nil, err
 	}
@@ -90,16 +82,7 @@ func OpenStore(dir string, ttl time.Duration) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("crear esquema: %w", err)
 	}
-	s := &Store{db: db, dir: dir, ttl: ttl, retention: DefaultRetention} // almacen listo
-	if err := s.upgradeSchema(); err != nil { // agrega columnas nuevas a bases viejas
-		db.Close()
-		return nil, fmt.Errorf("actualizar esquema: %w", err)
-	}
-	if err := s.importLegacyJSON(); err != nil { // importa el formato json anterior si existe
-		db.Close()
-		return nil, fmt.Errorf("migrar edutrace.json: %w", err)
-	}
-	return s, nil
+	return &Store{db: db, dir: dir, ttl: ttl, retention: DefaultRetention}, nil // almacen listo
 }
 
 // Close cierra la base de datos.
@@ -111,19 +94,14 @@ func (s *Store) Ping() error {
 	return s.db.QueryRow(`SELECT 1`).Scan(&one) // consulta minima
 }
 
-// ---------- Ayudas para SQL ----------
 
-// Ancho fijo: así el orden alfabético del TEXT coincide con el cronológico
-// (RFC3339Nano recorta ceros y desordenaría ORDER BY created_at).
-const timeLayout = "2006-01-02T15:04:05.000000000Z"
+// fecha que se guarda en una columna TIMESTAMPTZ, en UTC y con la precision de PostgreSQL (microsegundos)
+func fmtTime(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
-// convierte una fecha en el texto que se guarda en la base
-func fmtTime(t time.Time) string { return t.UTC().Format(timeLayout) } // fecha a texto en UTC
-
-// convierte el texto de la base en fecha
+// convierte el texto que entrega database/sql al leer un TIMESTAMPTZ en fecha
 func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) // si el texto esta mal queda en cero
-	return t
+	t, _ := time.Parse(time.RFC3339Nano, s) // si el texto esta mal queda en cero
+	return t.UTC()
 }
 
 // fmtTimePtr devuelve NULL para una fecha ausente o en cero.
@@ -162,7 +140,7 @@ func floatArg(f *float64) any {
 
 // indica si el error es por un valor repetido en una columna UNIQUE
 func isUnique(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+	return pgdb.IsUnique(err)
 }
 
 // scanner lo cumplen *sql.Row y *sql.Rows.
@@ -170,7 +148,7 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-// querier lo cumplen *sql.DB y *sql.Tx: así una consulta sirve dentro y fuera de una transacción.
+// querier lo cumplen *pgdb.DB y *pgdb.Tx: así una consulta sirve dentro y fuera de una transacción.
 type querier interface {
 	QueryRow(query string, args ...any) *sql.Row
 	Query(query string, args ...any) (*sql.Rows, error)

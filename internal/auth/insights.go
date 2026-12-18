@@ -292,7 +292,7 @@ func (s *Store) StudentReport(teacherID, groupID, studentID string, now time.Tim
 		return nil, err
 	}
 	var last sql.NullString // ultima actividad
-	if err := s.db.QueryRow(`SELECT COALESCE(SUM(kind = 'attempt'), 0), COALESCE(SUM(kind = 'official'), 0), MAX(created_at),
+	if err := s.db.QueryRow(`SELECT COUNT(*) FILTER (WHERE kind = 'attempt'), COUNT(*) FILTER (WHERE kind = 'official'), MAX(created_at),
 			(SELECT COUNT(*) FROM review_questions q JOIN submissions qs ON qs.id = q.submission_id WHERE qs.group_id = ? AND qs.student_id = ?)
 		FROM submissions WHERE group_id = ? AND student_id = ?`, groupID, studentID, groupID, studentID).
 		Scan(&rep.Attempts, &rep.Officials, &last, &rep.Questions); err != nil { // intentos, entregas, ultima actividad y preguntas
@@ -519,8 +519,8 @@ func (s *Store) RecordPractice(studentID, exerciseID string, passed, total int) 
 	}
 	_, err := s.db.Exec(`INSERT INTO practice_results (student_id, exercise_id, attempts, best_passed, total, solved_at, last_at)
 		VALUES (?, ?, 1, ?, ?, ?, ?)
-		ON CONFLICT(student_id, exercise_id) DO UPDATE SET attempts = attempts + 1, best_passed = MAX(best_passed, excluded.best_passed),
-			total = excluded.total, solved_at = COALESCE(solved_at, excluded.solved_at), last_at = excluded.last_at`,
+		ON CONFLICT(student_id, exercise_id) DO UPDATE SET attempts = practice_results.attempts + 1, best_passed = GREATEST(practice_results.best_passed, excluded.best_passed),
+			total = excluded.total, solved_at = COALESCE(practice_results.solved_at, excluded.solved_at), last_at = excluded.last_at`,
 		studentID, exerciseID, passed, total, solved, now) // crea la fila o actualiza la existente
 	return err
 }

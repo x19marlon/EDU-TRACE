@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"github.com/marlon/edu-trace/internal/pgdb/pgtest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -50,7 +51,7 @@ func TestProxyMiddleware(t *testing.T) {
 }
 
 func TestAIRequestLimit(t *testing.T) {
-	store, err := auth.OpenStore(t.TempDir(), time.Hour)
+	store, err := auth.OpenStore(pgtest.NewDB(t), t.TempDir(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
