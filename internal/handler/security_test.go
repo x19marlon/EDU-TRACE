@@ -60,7 +60,7 @@ func TestAIRequestLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limit := auth.NewLoginLimiter(2, time.Hour)
+	limit := store.NewLimiter("ia_hora", 2, time.Hour)
 	for i := 0; i < 2; i++ {
 		if !aiAllowed(httptest.NewRecorder(), store, limit, student, "") {
 			t.Fatalf("pedido %d rechazado", i+1)

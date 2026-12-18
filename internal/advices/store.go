@@ -48,6 +48,9 @@ func (s *Store) Close() error { return s.db.Close() }
 // revisa que la base responda
 func (s *Store) Ping() error { return s.db.Ping() }
 
+// igual que Ping pero con plazo, lo usa /readyz
+func (s *Store) PingContext(ctx context.Context) error { return s.db.PingContext(ctx) }
+
 // aplica un evento del outbox del core, repetirlo no duplica nada
 func (s *Store) Apply(ctx context.Context, ev Event) error {
 	switch ev.Topic {
@@ -208,4 +211,10 @@ func fmtTime(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) 
 func parseTime(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339Nano, s) // si el texto esta mal queda en cero
 	return t.UTC()
+}
+// corre fn en una sola replica a la vez; si otra ya la esta corriendo no hace nada
+func (s *Store) Exclusive(ctx context.Context, name string, fn func()) {
+	if _, err := s.db.Exclusive(ctx, name, fn); err != nil {
+		slog.Error("candado de tarea", "tarea", name, "error", err)
+	}
 }

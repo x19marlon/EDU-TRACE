@@ -10,7 +10,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"os"
+	"bytes"
 	"strconv"
 	"strings"
 	"time"
@@ -264,18 +264,7 @@ func (h *ClassesHandler) MyAssignments(w http.ResponseWriter, r *http.Request) {
 
 // GET para descargar un adjunto de un taller
 func (h *ClassesHandler) AssignmentFile(w http.ResponseWriter, r *http.Request) {
-	path, meta, err := h.store.AssignmentFilePath(auth.UserFrom(r.Context()), r.PathValue("id"), r.PathValue("file")) // revisa el permiso y busca la ruta
-	if err != nil {
-		writeStoreErr(w, err, "descargar el archivo")
-		return
-	}
-	f, err := os.Open(path) // abre el archivo
-	if err != nil {
-		writeStoreErr(w, err, "descargar el archivo")
-		return
-	}
-	defer f.Close()
-	st, err := f.Stat() // fecha de modificacion para la cache
+	meta, data, err := h.store.AssignmentFileData(auth.UserFrom(r.Context()), r.PathValue("id"), r.PathValue("file")) // revisa el permiso y lee el contenido
 	if err != nil {
 		writeStoreErr(w, err, "descargar el archivo")
 		return
@@ -284,5 +273,5 @@ func (h *ClassesHandler) AssignmentFile(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox") // aunque se abra no puede ejecutar nada
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": meta.Name})) // se descarga con su nombre original
-	http.ServeContent(w, r, "", st.ModTime(), f) // envia el archivo con soporte de rangos y cache
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data)) // envia el archivo con soporte de rangos
 }

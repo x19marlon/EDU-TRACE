@@ -138,3 +138,22 @@ func hasCode(err error, code string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code
 }
+// corre fn solo si ninguna otra replica esta corriendo la tarea name, y dice si la corrio.
+// el candado de sesion vive en una conexion propia y se suelta al terminar fn o si el proceso muere
+func (d *DB) Exclusive(ctx context.Context, name string, fn func()) (bool, error) {
+	conn, err := d.DB.Conn(ctx) // conexion fija, el candado es de la sesion
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+	var got bool
+	if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtext($1))`, "edutrace:"+name).Scan(&got); err != nil {
+		return false, err
+	}
+	if !got { // otra replica la tiene
+		return false, nil
+	}
+	defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(hashtext($1))`, "edutrace:"+name) // suelta aunque se cancele ctx
+	fn()
+	return true, nil
+}

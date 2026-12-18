@@ -52,9 +52,6 @@ func (q *DraftQueue) Run(ctx context.Context) {
 		slog.Warn("cola de propuestas detenida: Ollama no está disponible")
 		return
 	}
-	if err := q.store.ResetRunningJobs(); err != nil { // recupera lo que quedo a medias
-		slog.Error("reiniciar la cola de propuestas", "error", err)
-	}
 	ticker := time.NewTicker(draftIdleCheck) // reloj de revision
 	defer ticker.Stop()
 	for {
@@ -71,7 +68,7 @@ func (q *DraftQueue) Run(ctx context.Context) {
 
 // procesa un trabajo, devuelve false si no habia nada que hacer
 func (q *DraftQueue) process(ctx context.Context) bool {
-	job, err := q.store.ClaimJob(draftRetryAfter) // toma el siguiente trabajo
+	job, err := q.store.ClaimJob(draftRetryAfter, q.timeout+time.Minute) // toma el siguiente; uno a medias de una replica caida se retoma al vencer su plazo
 	if err != nil {
 		slog.Error("tomar trabajo de la cola", "error", err)
 		return false

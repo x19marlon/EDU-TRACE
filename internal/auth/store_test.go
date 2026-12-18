@@ -4,7 +4,6 @@ import (
 	"github.com/marlon/edu-trace/internal/pgdb/pgtest"
 	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -240,12 +239,12 @@ func TestStoreFlow(t *testing.T) {
 	if _, err := s.AssignmentStatement(otro, a.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("enunciado (otro profesor): %v", err)
 	}
-	path, f, err := s.AssignmentFilePath(ana, a.ID, a.Files[0].ID)
+	f, body, err := s.AssignmentFileData(ana, a.ID, a.Files[0].ID)
 	mustNoErr(t, err)
-	if body, _ := os.ReadFile(path); string(body) != "1 2 3" || f.Size != 5 {
+	if string(body) != "1 2 3" || f.Size != 5 {
 		t.Fatalf("archivo: %q %+v", body, f)
 	}
-	if _, _, err := s.AssignmentFilePath(beto, a.ID, a.Files[0].ID); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.AssignmentFileData(beto, a.ID, a.Files[0].ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("archivo (no inscrito): %v", err)
 	}
 	if st, rubric, err := s.AssignmentForGrading(prof.ID, a.ID); err != nil || rubric != "Compila (1.0)" || st == "" {

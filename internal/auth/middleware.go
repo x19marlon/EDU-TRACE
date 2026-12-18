@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"sync"
-	"time"
 )
 
 // CookieName es la cookie HttpOnly que guarda el token de sesión.
@@ -64,97 +62,4 @@ func RequireLearner(store *Store, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	}))
-}
-
-// SingleFlight permite una sola operación en curso por usuario (p. ej. una
-// compilación o una retroalimentación a la vez), para que nadie acapare CPU/GPU.
-type SingleFlight struct {
-	mu sync.Mutex // protege el mapa entre peticiones simultaneas
-	active map[string]bool // usuarios con una peticion en curso
-}
-
-// crea el limitador vacio
-func NewSingleFlight() *SingleFlight {
-	return &SingleFlight{active: map[string]bool{}}
-}
-
-// Wrap devuelve 429 si el usuario ya tiene una petición en curso.
-func (sf *SingleFlight) Wrap(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := UserFrom(r.Context()).ID // usuario de la peticion
-		sf.mu.Lock() // bloquea el mapa
-		if sf.active[id] { // ya tiene una peticion en curso
-			sf.mu.Unlock()
-			writeErr(w, http.StatusTooManyRequests, "ya tienes una petición en curso, espera a que termine")
-			return
-		}
-		sf.active[id] = true // marca la peticion en curso
-		sf.mu.Unlock() // libera el mapa
-
-		defer func() { // al terminar la peticion se desmarca
-			sf.mu.Lock()
-			delete(sf.active, id) // quita la marca
-			sf.mu.Unlock()
-		}()
-		next.ServeHTTP(w, r) // atiende la peticion
-	})
-}
-
-// LoginLimiter bloquea temporalmente una IP tras demasiados intentos fallidos.
-type LoginLimiter struct {
-	mu sync.Mutex // protege el mapa de fallos
-	failures map[string][]time.Time // horas de los intentos fallidos por clave
-	max int // intentos permitidos en la ventana
-	window time.Duration // ventana de tiempo
-}
-
-// crea el limitador con su maximo y su ventana
-func NewLoginLimiter(max int, window time.Duration) *LoginLimiter {
-	return &LoginLimiter{failures: map[string][]time.Time{}, max: max, window: window}
-}
-
-// devuelve los fallos de la clave dentro de la ventana y borra los viejos, se llama con el mutex tomado
-func (l *LoginLimiter) recentLocked(key string) []time.Time {
-	cutoff := time.Now().Add(-l.window) // fallos anteriores a esta hora ya no cuentan
-	kept := l.failures[key][:0] // reutiliza el mismo arreglo
-	for _, t := range l.failures[key] {
-		if t.After(cutoff) { // fallo reciente
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) == 0 { // no queda ninguno, se borra la clave
-		delete(l.failures, key)
-		return nil
-	}
-	l.failures[key] = kept // guarda solo los recientes
-	return kept
-}
-
-// Blocked indica si la clave (IP) superó el máximo de fallos en la ventana.
-func (l *LoginLimiter) Blocked(key string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.recentLocked(key)) >= l.max // alcanzo el maximo
-}
-
-// maximo de intentos
-func (l *LoginLimiter) Max() int { return l.max }
-
-// consume un intento, si no quedan devuelve cuanto falta para el siguiente
-func (l *LoginLimiter) Take(key string) (time.Duration, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	recent := l.recentLocked(key) // intentos recientes
-	if len(recent) >= l.max { // no quedan intentos
-		return time.Until(recent[0].Add(l.window)), false // espera hasta que venza el mas antiguo
-	}
-	l.failures[key] = append(recent, time.Now()) // registra el intento
-	return 0, true
-}
-
-// Fail registra un intento fallido.
-func (l *LoginLimiter) Fail(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.failures[key] = append(l.recentLocked(key), time.Now()) // agrega el fallo a los recientes
 }

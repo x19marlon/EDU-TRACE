@@ -103,3 +103,42 @@ func TestMigrateFailureRollsBack(t *testing.T) {
 		t.Fatalf("version %d, error %v", v, err)
 	}
 }
+
+// mientras una replica corre la tarea, la otra se la salta; al terminar ya se puede volver a correr
+func TestExclusive(t *testing.T) {
+	url := pgtest.NewDB(t)
+	a, b := open2(t, url), open2(t, url)
+	inside, release := make(chan struct{}), make(chan struct{})
+	done := make(chan bool)
+	go func() {
+		ran, err := a.Exclusive(context.Background(), "correo", func() { close(inside); <-release })
+		if err != nil {
+			t.Error(err)
+		}
+		done <- ran
+	}()
+	<-inside
+	if ran, err := b.Exclusive(context.Background(), "correo", func() {}); err != nil || ran {
+		t.Fatalf("la otra replica no debia correrla: %v %v", ran, err)
+	}
+	if ran, _ := b.Exclusive(context.Background(), "purga", func() {}); !ran {
+		t.Fatal("una tarea distinta si debe correr")
+	}
+	close(release)
+	if !<-done {
+		t.Fatal("la primera replica debia correrla")
+	}
+	if ran, _ := b.Exclusive(context.Background(), "correo", func() {}); !ran {
+		t.Fatal("al soltar el candado la otra replica debe poder correrla")
+	}
+}
+
+// abre otra conexion a la misma base, como otra replica
+func open2(t *testing.T, url string) *pgdb.DB {
+	db, err := pgdb.Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}

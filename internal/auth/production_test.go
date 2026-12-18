@@ -2,7 +2,6 @@ package auth
 
 import (
 	"errors"
-	"os"
 	"testing"
 	"time"
 )
@@ -240,10 +239,6 @@ func TestCloseCourseAndPurge(t *testing.T) {
 	}
 	_, err = s.CloseCourse(f.prof.ID, f.course.ID)
 	mustNoErr(t, err)
-	dir := s.assignmentDir(f.assignment.ID)
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("la carpeta del taller debería existir: %v", err)
-	}
 	report, err = s.Purge(time.Now().Add(DefaultRetention + time.Hour))
 	mustNoErr(t, err)
 	if report.Courses != 1 {
@@ -252,8 +247,10 @@ func TestCloseCourseAndPurge(t *testing.T) {
 	if _, err := s.SubmissionForTeacher(f.prof.ID, sub.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("las entregas deben desaparecer con la materia: %v", err)
 	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("los archivos del taller deben borrarse: %v", err)
+	var files int
+	mustNoErr(t, s.db.QueryRow(`SELECT COUNT(*) FROM assignment_files WHERE assignment_id = ?`, f.assignment.ID).Scan(&files))
+	if files != 0 {
+		t.Fatalf("los archivos del taller deben borrarse: %d", files)
 	}
 	if report.Accounts != 2 {
 		t.Fatalf("debe borrar las cuentas de estudiantes que quedaron sin clases e inactivas (Ana y Beto): %+v", report)
@@ -290,7 +287,7 @@ func TestQueueStalled(t *testing.T) {
 }
 
 func TestLimiterTake(t *testing.T) {
-	l := NewLoginLimiter(2, time.Hour)
+	l := newTestStore(t).NewLimiter("prueba", 2, time.Hour)
 	for i := 0; i < 2; i++ {
 		if _, ok := l.Take("ana"); !ok {
 			t.Fatalf("pedido %d rechazado", i+1)

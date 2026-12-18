@@ -117,17 +117,51 @@ Cada fase termina con criterios verificables y un commit.
 
 ### Fase 3 — Estado fuera de los procesos
 
-- Archivos de tareas y entregas (`data/assignments`, `data/submissions`, menos de 1 MB hoy)
-  en una tabla de PostgreSQL.
-- Límites en memoria (login, unirse a clase, IA por hora) en una tabla compartida.
-- Colas (outbox, trabajos de IA) con `FOR UPDATE SKIP LOCKED`. Tareas periódicas
-  (retención, correo diario, borradores) con advisory locks.
-- Salud dividida: `/livez` (proceso vivo), `/readyz` (puede hablar con su base) y
-  `/api/health` como panel completo.
-- Apagado ordenado: dejar de aceptar visitas, terminar las que están en curso, soltar
-  trabajos y cerrar.
-- Hecho cuando dos backends contra la misma base no duplican avisos ni trabajos y los
-  límites cuentan entre ambos.
+Migración `00002_estado_compartido.sql` del core: tablas `rate_hits` e `inflight` y columna
+`assignment_files.data`. Avisos no cambia de esquema.
+
+- **Adjuntos de los talleres** en `assignment_files.data` (BYTEA). El tope de 30 MB por taller
+  ya lo pone el handler. Crear, editar, copiar y borrar quedan en una sola transacción, así que
+  no hay archivos huérfanos. Al abrir el store, `importAttachmentFiles` pasa a la base los que
+  siguen en `data/assignments` (solo filas con `data` vacío; no borra el disco). Un adjunto sin
+  contenido responde 404. `data/submissions` y `edutrace.json.migrated` son restos de la
+  versión de archivos que ningún código lee.
+- **Límites** (`login` por IP, `unirse` y `ia_hora` por usuario) en `rate_hits`: un intento
+  por fila, ventana deslizante. `Take` usa `pg_advisory_xact_lock` por clave para que dos
+  réplicas no tomen el último intento a la vez. La IP real sale de `X-Forwarded-For` solo con
+  `TRUST_PROXY=true` (ya existía).
+- **Una operación a la vez por usuario** (`compilar`, `ia`) en `inflight`, con marca que vence
+  a los 5 minutos si el proceso muere sin soltarla.
+- **Trabajos de IA:** `ClaimJob` ya usaba `SKIP LOCKED`. Se quita `ResetRunningJobs` (al
+  arrancar una réplica devolvía a pendiente lo que otra estaba procesando). Ahora un trabajo
+  en `procesando` con `started_at` más viejo que el plazo de Ollama + 1 minuto se retoma.
+- **Tareas periódicas** con `Exclusive(nombre)`: candado de sesión `pg_try_advisory_lock`;
+  si otra réplica lo tiene, esta pasada se salta.
+  - `outbox`: una sola réplica entrega, en orden y sin duplicar.
+  - `correo`: nadie recibe el resumen dos veces (core sin avisos remotos y servicio de avisos).
+  - `purga`: además limpia `rate_hits` de más de un día e `inflight` vencidas; corre
+    siempre, aunque `RETENTION_DAYS=0`.
+- **Sondas** (paquete `probe`), delante de todas las rutas y sin clave ni sesión:
+  - `/livez`: 200 si el proceso responde. Kubernetes reinicia el pod si falla.
+  - `/readyz`: 200 si la base responde en 2 s y no se está apagando. Si falla, sale del
+    balanceo sin reiniciarse. No mira IA, sandbox ni avisos: que se caiga otro servicio no
+    debe sacar de servicio al core.
+  - `/api/health` sigue igual como panel completo.
+- **Apagado** con SIGTERM:
+  1. `/readyz` pasa a 503.
+  2. Se detienen los trabajos.
+  3. `Shutdown` espera las peticiones en curso (25 s en core, 10 s en avisos).
+  4. `WaitGroup` espera a los trabajos (un trabajo de IA a medias vuelve a pendiente).
+  5. Se cierra la base.
+
+  En Kubernetes, `terminationGracePeriodSeconds` debe ser mayor que 25 s, y un `preStop`
+  con `sleep` de 5 s deja que el balanceador vea el 503.
+- **Sigue por réplica, a propósito:** el estado de Ollama en caché 30 s, el despertador de la
+  cola (las demás réplicas la revisan cada 30 s) y el semáforo del compilador en proceso (en
+  Kubernetes se compila en el servicio sandbox).
+- Hecho cuando dos backends con `DATA_DIR` distintos contra la misma base comparten adjuntos
+  (subido en A, bajado idéntico en B), suman los intentos de login de ambos, no duplican
+  avisos, correos ni trabajos, y se apagan sin cortar peticiones.
 
 ### Fase 4 — Mudanza de datos y respaldos
 

@@ -3,45 +3,18 @@ package auth
 import (
 	"database/sql"
 	"errors"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
 
 const AuditCourseCloned = "materia_copiada" // accion de la bitacora al copiar una materia
 
-// adjunto que se copia con su id viejo y nuevo
-type cloneFile struct {
-	oldID, newID, name, contentType string // ids, nombre y tipo
-	size int64 // tamaño
-}
 
 // taller que se copia al nuevo periodo
 type cloneAssignment struct {
 	oldID, newID, groupID, title, statement, rubric string // datos del taller, sin fechas porque el periodo cambia
 	allowLate, evaluation bool // politica de entrega
 	penalty sql.NullFloat64 // descuento por tardia
-	files []cloneFile // adjuntos
-}
-
-// copia un archivo a una ruta nueva
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // falla si ya existe
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in) // copia el contenido
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	return err
 }
 
 // copia una materia para el siguiente periodo con clases, talleres, casos, rubricas, RAE y ejemplos pero sin estudiantes ni entregas
@@ -84,47 +57,8 @@ func (s *Store) CloneCourse(teacherID, courseID, name string, closeOld bool) (st
 		return "", err
 	}
 
-	var dirs []string // carpetas creadas, para borrarlas si algo falla
-	fail := func(err error) (string, error) { // deshace las carpetas creadas
-		for _, d := range dirs {
-			os.RemoveAll(d)
-		}
-		return "", err
-	}
-	for _, a := range assignments { // primero se copian los adjuntos en disco
-		frows, err := s.db.Query(`SELECT id, name, size, content_type FROM assignment_files WHERE assignment_id = ? ORDER BY position`, a.oldID) // adjuntos del taller
-		if err != nil {
-			return fail(err)
-		}
-		for frows.Next() {
-			var f cloneFile
-			if err := frows.Scan(&f.oldID, &f.name, &f.size, &f.contentType); err != nil {
-				frows.Close()
-				return fail(err)
-			}
-			if f.newID, err = randomHex(12); err != nil { // id nuevo del adjunto
-				frows.Close()
-				return fail(err)
-			}
-			a.files = append(a.files, f)
-		}
-		frows.Close()
-		if len(a.files) == 0 { // sin adjuntos no hace falta carpeta
-			continue
-		}
-		dir := s.assignmentDir(a.newID) // carpeta del taller nuevo
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return fail(err)
-		}
-		dirs = append(dirs, dir) // la recuerda por si hay que borrarla
-		for _, f := range a.files {
-			if err := copyFile(filepath.Join(s.assignmentDir(a.oldID), f.oldID), filepath.Join(dir, f.newID)); err != nil { // copia el archivo
-				return fail(err)
-			}
-		}
-	}
-
-	tx, err := s.db.Begin() // luego todo lo de la base en una transaccion
+	fail := func(err error) (string, error) { return "", err } // la transaccion deshace todo
+	tx, err := s.db.Begin() // todo en una transaccion
 	if err != nil {
 		return fail(err)
 	}
@@ -197,13 +131,9 @@ func (s *Store) CloneCourse(teacherID, courseID, name string, closeOld bool) (st
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, a.newID, groups[a.groupID], a.title, a.statement, a.rubric, now, a.allowLate, a.penalty, a.evaluation); err != nil { // sin fecha limite, el profesor la pone en el nuevo periodo
 			return fail(err)
 		}
-		for i, f := range a.files { // registra los adjuntos copiados
-			if _, err := tx.Exec(`INSERT INTO assignment_files (id, assignment_id, name, size, content_type, position) VALUES (?, ?, ?, ?, ?, ?)`,
-				f.newID, a.newID, f.name, f.size, f.contentType, i); err != nil {
-				return fail(err)
-			}
-		}
-		for _, stmt := range []string{ // copia casos de prueba y criterios con ids nuevos
+		for _, stmt := range []string{ // copia adjuntos, casos de prueba y criterios con ids nuevos
+			`INSERT INTO assignment_files (id, assignment_id, name, size, content_type, position, data)
+				SELECT substr(md5(random()::text || clock_timestamp()::text), 1, 24), ?, name, size, content_type, position, data FROM assignment_files WHERE assignment_id = ?`,
 			`INSERT INTO assignment_tests (id, assignment_id, position, name, stdin, expected, match, hidden)
 				SELECT substr(md5(random()::text || clock_timestamp()::text), 1, 24), ?, position, name, stdin, expected, match, hidden FROM assignment_tests WHERE assignment_id = ?`,
 			`INSERT INTO assignment_criteria (id, assignment_id, position, name, points)

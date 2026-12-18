@@ -12,6 +12,7 @@ import (
 // Source es la fuente de eventos pendientes en la tabla outbox
 type Source interface {
 	PendingOutbox(limit int) ([]auth.OutboxItem, error)
+	Exclusive(ctx context.Context, name string, fn func()) // corre fn en una sola replica a la vez
 }
 
 // hacia donde se envian los eventos
@@ -35,7 +36,7 @@ func (d *Dispatcher) Run(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second) // sondeo periodico de 2 segundos para limpiar el ticker
 	defer ticker.Stop()
 	for {
-		d.flush(ctx) // vacia el evento que haya quedado pendiente 
+		d.src.Exclusive(ctx, "outbox", func() { d.flush(ctx) }) // una sola replica entrega, asi no se duplica ni se desordena
 		select {
 		case <-ctx.Done(): // el servidor se apaga cancelando el contexto
 			return

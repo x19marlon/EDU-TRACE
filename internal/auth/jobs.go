@@ -32,14 +32,9 @@ func enqueueJob(q querier, submissionID string, at time.Time) error {
 	return err
 }
 
-// al arrancar devuelve a pendiente lo que quedo procesando cuando se apago el servidor
-func (s *Store) ResetRunningJobs() error {
-	_, err := s.db.Exec(`UPDATE ai_jobs SET status = 'pendiente' WHERE status = 'procesando'`)
-	return err
-}
-
-// toma el trabajo mas antiguo pendiente o fallido que ya pueda reintentarse
-func (s *Store) ClaimJob(retryAfter time.Duration) (*AIJob, error) {
+// toma el trabajo mas antiguo pendiente o fallido que ya pueda reintentarse.
+// uno que lleva en proceso mas de lease quedo de una replica que se cayo y se vuelve a tomar
+func (s *Store) ClaimJob(retryAfter, lease time.Duration) (*AIJob, error) {
 	tx, err := s.db.Begin() // toma y marca en una transaccion; SKIP LOCKED salta los que otro ya tomo
 	if err != nil {
 		return nil, err
@@ -53,7 +48,8 @@ func (s *Store) ClaimJob(retryAfter time.Duration) (*AIJob, error) {
 		JOIN class_groups g ON g.id = s.group_id
 		JOIN courses c ON c.id = g.course_id
 		WHERE j.status = 'pendiente' OR (j.status = 'error' AND j.attempts < ? AND j.finished_at < ?)
-		ORDER BY j.enqueued_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, MaxJobAttempts, fmtTime(now.Add(-retryAfter))).Scan(&j.SubmissionID, &j.TeacherID, &j.Attempts) // el mas antiguo primero
+			OR (j.status = 'procesando' AND j.started_at < ?)
+		ORDER BY j.enqueued_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, MaxJobAttempts, fmtTime(now.Add(-retryAfter)), fmtTime(now.Add(-lease))).Scan(&j.SubmissionID, &j.TeacherID, &j.Attempts) // el mas antiguo primero
 	if errors.Is(err, sql.ErrNoRows) { // cola vacia
 		return nil, nil
 	}

@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 	"github.com/marlon/edu-trace/internal/advices"
 	"github.com/marlon/edu-trace/internal/config"
 	"github.com/marlon/edu-trace/internal/mail"
+	"github.com/marlon/edu-trace/internal/probe"
 )
 
 // el compilador avisa si la base del servicio deja de servir para el envio de correos
@@ -35,30 +37,34 @@ func main() {
 	ctx, stop := context.WithCancel(context.Background()) // detiene los trabajos al apagar
 	defer stop()
 	mailCfg := mail.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom} // datos del servidor de correo
-	go mail.NewDigest(store, mailCfg, cfg.PublicURL).Run(ctx) // envio periodico de avisos por correo
-	go purgeLoop(ctx, store) // borra avisos de mas de 3 meses
+	var workers sync.WaitGroup // espera a que los trabajos terminen antes de cerrar la base
+	workers.Go(func() { mail.NewDigest(store, mailCfg, cfg.PublicURL).Run(ctx) }) // envio periodico de avisos por correo
+	workers.Go(func() { purgeLoop(ctx, store) }) // borra avisos de mas de 3 meses
+	probes := probe.New(store.PingContext) // listo solo si la base responde
 
 	srv := &http.Server{
 		Addr: net.JoinHostPort(cfg.AvisosHost, cfg.AvisosPort), // solo la red local
-		Handler: advices.NewHandler(store, cfg.AvisosToken, mailCfg.Enabled()), // rutas con la clave
+		Handler: probes.Wrap(advices.NewHandler(store, cfg.AvisosToken, mailCfg.Enabled())), // sondas sin clave, el resto con la clave
 		ReadTimeout: 15 * time.Second, // tiempo maximo para leer la peticion
 		WriteTimeout: 15 * time.Second, // ninguna respuesta es larga
 		IdleTimeout: 60 * time.Second, // conexiones sin uso
 	}
-	go func() {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM) // ctrl+c y systemd
-		<-sig
-		stop() // detiene el correo y el borrado
-		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // deja terminar las peticiones en curso
-		defer cancel()
-		srv.Shutdown(sctx)
-	}()
+	sigCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM) // ctrl+c, systemd y Kubernetes
+	defer stopSignals()
 	slog.Info("EDU-TRACE avisos starting", "addr", srv.Addr, "mail", mailCfg.Enabled())
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		slog.Error("server failed", "error", err)
-		os.Exit(1)
-	}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			slog.Error("server failed", "error", err)
+			os.Exit(1)
+		}
+	}()
+	<-sigCtx.Done() // espera la señal de apagado
+	probes.Drain() // deja de recibir trafico
+	stop() // detiene el correo y el borrado
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // deja terminar las peticiones en curso
+	defer cancel()
+	srv.Shutdown(sctx)
+	workers.Wait() // espera los trabajos antes de cerrar la base (defer store.Close)
 }
 
 // borra cada 6 horas los avisos vencidos

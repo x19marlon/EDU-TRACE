@@ -139,18 +139,10 @@ func (s *Store) purgeCourse(courseID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	ids, err := queryIDs(tx, `SELECT a.id FROM assignments a JOIN class_groups g ON g.id = a.group_id WHERE g.course_id = ?`, courseID) // talleres para borrar sus adjuntos
-	if err != nil {
+	if err := affected(tx.Exec(`DELETE FROM courses WHERE id = ?`, courseID)); err != nil { // borrado en cascada, con los adjuntos
 		return err
 	}
-	if err := affected(tx.Exec(`DELETE FROM courses WHERE id = ?`, courseID)); err != nil { // borrado en cascada
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.removeAssignmentDirs(ids) // borra los archivos
-	return nil
+	return tx.Commit()
 }
 
 // borra una cuenta inactiva
@@ -169,6 +161,8 @@ func (s *Store) purgeAccount(userID string) error {
 // borra materias vencidas, cuentas inactivas sin clases, avisos y registros viejos y sesiones vencidas
 func (s *Store) Purge(now time.Time) (PurgeReport, error) {
 	var r PurgeReport
+	s.db.Exec(`DELETE FROM rate_hits WHERE at <= ?`, fmtTime(now.Add(-24*time.Hour))) // intentos viejos, ningun limite mira mas de un dia
+	s.db.Exec(`DELETE FROM inflight WHERE until <= ?`, fmtTime(now)) // marcas de operaciones que quedaron de un proceso caido
 	if s.retention == 0 { // borrado desactivado
 		return r, nil
 	}

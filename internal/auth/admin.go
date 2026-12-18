@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -69,39 +67,25 @@ func inArgs(ids []string) ([]any, string) {
 	return args, strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", ") // "?, ?, ?" sin la coma final
 }
 
-// borra del disco las carpetas de adjuntos de esos talleres
-func (s *Store) removeAssignmentDirs(ids []string) {
-	for _, id := range ids {
-		os.RemoveAll(s.assignmentDir(id))
-	}
+// adjunto leido en memoria, listo para guardarse en la base
+type upload struct {
+	AssignmentFile // datos del adjunto
+	data []byte // contenido
 }
 
-// guarda los archivos subidos en la carpeta del taller, si uno falla borra los ya escritos
-func writeUploads(dir string, files []FileUpload) ([]AssignmentFile, error) {
-	out := []AssignmentFile{} // archivos guardados
-	undo := func(err error) ([]AssignmentFile, error) { // deshace lo escrito
-		for _, f := range out {
-			os.Remove(filepath.Join(dir, f.ID))
-		}
-		return nil, err
-	}
-	for _, f := range files { // guarda cada archivo
-		fid, err := randomHex(12) // nombre aleatorio en disco
+// lee los archivos subidos; el handler ya limito el tamaño total a 30 MB
+func readUploads(files []FileUpload) ([]upload, error) {
+	out := []upload{} // archivos leidos
+	for _, f := range files {
+		fid, err := randomHex(12) // id aleatorio del adjunto
 		if err != nil {
-			return undo(err)
+			return nil, err
 		}
-		dst, err := os.OpenFile(filepath.Join(dir, fid), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // archivo nuevo solo para el dueño
+		data, err := io.ReadAll(f.Body) // contenido completo
 		if err != nil {
-			return undo(err)
+			return nil, fmt.Errorf("leer %q: %w", f.Name, err)
 		}
-		n, err := io.Copy(dst, f.Body) // copia el contenido
-		if cerr := dst.Close(); err == nil {
-			err = cerr
-		}
-		out = append(out, AssignmentFile{ID: fid, Name: safeFileName(f.Name), Size: n, ContentType: f.ContentType}) // el nombre original se limpia
-		if err != nil {
-			return undo(fmt.Errorf("guardar %q: %w", f.Name, err))
-		}
+		out = append(out, upload{AssignmentFile{ID: fid, Name: safeFileName(f.Name), Size: int64(len(data)), ContentType: f.ContentType}, data}) // el nombre original se limpia
 	}
 	return out, nil
 }
@@ -119,22 +103,10 @@ func (s *Store) DeleteCourse(teacherID, courseID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	// talleres de la materia para borrar sus adjuntos
-	ids, err := queryIDs(tx, `SELECT a.id FROM assignments a
-		JOIN class_groups g ON g.id = a.group_id
-		JOIN courses c ON c.id = g.course_id
-		WHERE c.id = ? AND c.id IN (SELECT course_id FROM course_staff WHERE teacher_id = ?)`, courseID, teacherID)
-	if err != nil {
+	if err := affected(tx.Exec(`DELETE FROM courses WHERE id = ? AND teacher_id = ?`, courseID, teacherID)); err != nil { // el borrado en cascada elimina clases, talleres, adjuntos y entregas
 		return err
 	}
-	if err := affected(tx.Exec(`DELETE FROM courses WHERE id = ? AND teacher_id = ?`, courseID, teacherID)); err != nil { // el borrado en cascada elimina clases, talleres y entregas
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.removeAssignmentDirs(ids) // borra los adjuntos despues de confirmar
-	return nil
+	return tx.Commit()
 }
 
 // cambia el nombre de una clase
@@ -154,18 +126,10 @@ func (s *Store) DeleteGroup(teacherID, groupID string) error {
 	if _, err := s.ownedGroup(tx, teacherID, groupID); err != nil { // la clase debe ser del profesor
 		return err
 	}
-	ids, err := queryIDs(tx, `SELECT id FROM assignments WHERE group_id = ?`, groupID) // talleres de la clase
-	if err != nil {
+	if _, err := tx.Exec(`DELETE FROM class_groups WHERE id = ?`, groupID); err != nil { // borra la clase en cascada, con sus adjuntos
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM class_groups WHERE id = ?`, groupID); err != nil { // borra la clase en cascada
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.removeAssignmentDirs(ids) // borra los adjuntos
-	return nil
+	return tx.Commit()
 }
 
 // genera un codigo de ingreso nuevo para la clase
@@ -290,20 +254,11 @@ func (s *Store) UpdateAssignment(teacherID, assignmentID, title, statement, rubr
 	if err := s.ownedAssignment(s.db, teacherID, assignmentID); err != nil { // el taller debe ser del profesor
 		return nil, err
 	}
-	dir := s.assignmentDir(assignmentID) // carpeta de adjuntos
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	written, err := writeUploads(dir, files) // guarda primero los archivos nuevos
+	written, err := readUploads(files) // lee primero los archivos nuevos
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*Assignment, error) { // si algo falla se borran los archivos nuevos
-		for _, f := range written {
-			os.Remove(filepath.Join(dir, f.ID))
-		}
-		return nil, err
-	}
+	fail := func(err error) (*Assignment, error) { return nil, err } // la transaccion deshace todo
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -319,13 +274,9 @@ func (s *Store) UpdateAssignment(teacherID, assignmentID, title, statement, rubr
 		policy.AllowLate, fmtTimePtr(policy.LateUntil), floatArg(policy.LatePenalty), policy.Evaluation, assignmentID); err != nil {
 		return fail(err)
 	}
-	var removed []string // adjuntos que se quitaron
 	if len(removeFiles) > 0 { // hay adjuntos por quitar
 		args, ph := inArgs(removeFiles) // argumentos del IN
 		args = append([]any{assignmentID}, args...)
-		if removed, err = queryIDs(tx, `SELECT id FROM assignment_files WHERE assignment_id = ? AND id IN (`+ph+`)`, args...); err != nil { // solo los que si son del taller
-			return fail(err)
-		}
 		if _, err := tx.Exec(`DELETE FROM assignment_files WHERE assignment_id = ? AND id IN (`+ph+`)`, args...); err != nil { // los borra de la base
 			return fail(err)
 		}
@@ -339,8 +290,8 @@ func (s *Store) UpdateAssignment(teacherID, assignmentID, title, statement, rubr
 		return fail(ErrTooManyFiles)
 	}
 	for i, f := range written { // registra los nuevos al final
-		if _, err := tx.Exec(`INSERT INTO assignment_files (id, assignment_id, name, size, content_type, position)
-			VALUES (?, ?, ?, ?, ?, ?)`, f.ID, assignmentID, f.Name, f.Size, f.ContentType, last+1+i); err != nil {
+		if _, err := tx.Exec(`INSERT INTO assignment_files (id, assignment_id, name, size, content_type, position, data)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, f.ID, assignmentID, f.Name, f.Size, f.ContentType, last+1+i, f.data); err != nil {
 			return fail(err)
 		}
 	}
@@ -353,9 +304,6 @@ func (s *Store) UpdateAssignment(teacherID, assignmentID, title, statement, rubr
 	}
 	if err := tx.Commit(); err != nil {
 		return fail(err)
-	}
-	for _, id := range removed { // borra del disco los adjuntos quitados, ya confirmado el cambio
-		os.Remove(filepath.Join(dir, id))
 	}
 	list := []Assignment{a} // lista de uno para reutilizar las funciones que completan datos
 	if err := s.attachFiles(list); err != nil { // adjuntos
@@ -394,9 +342,5 @@ func (s *Store) DeleteAssignment(teacherID, assignmentID string) error {
 	if err := logAudit(tx, teacherID, AuditAssignmentDeleted, groupID, "", quoted(title)); err != nil { // registra el borrado
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.removeAssignmentDirs([]string{assignmentID}) // borra los adjuntos del disco
-	return nil
+	return tx.Commit()
 }

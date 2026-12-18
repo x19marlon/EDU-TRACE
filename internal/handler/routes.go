@@ -13,11 +13,11 @@ import (
 func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.Store, drafts *DraftQueue, notices Notices) http.Handler {
 	mux := http.NewServeMux() // enrutador de Go con metodo y parametros en la ruta
 	authH := NewAuthHandler(store, cfg, notices) // manejador de cuentas
-	compileFlight := auth.NewSingleFlight() // una compilacion a la vez por usuario
-	feedbackFlight := auth.NewSingleFlight() // un pedido a la IA a la vez por usuario
+	compileFlight := store.NewSingleFlight("compilar") // una compilacion a la vez por usuario
+	feedbackFlight := store.NewSingleFlight("ia") // un pedido a la IA a la vez por usuario
 	var aiLimit *auth.LoginLimiter // limite de pedidos a la IA por hora
 	if cfg.AIRequestsPerHour > 0 { // 0 significa sin limite
-		aiLimit = auth.NewLoginLimiter(cfg.AIRequestsPerHour, time.Hour)
+		aiLimit = store.NewLimiter("ia_hora", cfg.AIRequestsPerHour, time.Hour)
 	}
 
 	mux.Handle("GET /api/health", NewHealthHandler(store, drafts, cfg.DataDir, cfg.DiskMinFreePercent, comp,notices)) // estado del servidor para el monitoreo

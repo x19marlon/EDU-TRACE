@@ -2,8 +2,6 @@ package auth
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -62,8 +60,8 @@ func TestClassAdmin(t *testing.T) {
 	if len(up.Files) != 2 || up.Files[0].Name != "b.txt" || up.Files[1].Name != "c.txt" {
 		t.Fatalf("archivos: %+v", up.Files)
 	}
-	if _, err := os.Stat(filepath.Join(s.assignmentDir(a.ID), a.Files[0].ID)); !os.IsNotExist(err) {
-		t.Fatalf("el archivo quitado sigue en disco: %v", err)
+	if _, _, err := s.AssignmentFileData(prof, a.ID, a.Files[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("el archivo quitado sigue en la base: %v", err)
 	}
 	if _, err := s.UpdateAssignment(otro.ID, a.ID, "X", "Y", "", nil, AssignmentPolicy{AllowLate: true}, nil, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("otro profesor editó el taller: %v", err)
@@ -75,17 +73,15 @@ func TestClassAdmin(t *testing.T) {
 	if _, err := s.UpdateAssignment(prof.ID, a.ID, "T", "S", "", nil, AssignmentPolicy{AllowLate: true}, nil, many); !errors.Is(err, ErrTooManyFiles) {
 		t.Fatalf("más de 10 archivos: %v", err)
 	}
-	entries, _ := os.ReadDir(s.assignmentDir(a.ID))
-	if len(entries) != 2 {
-		t.Fatalf("quedaron archivos de un intento fallido: %d", len(entries))
+	var files int
+	mustNoErr(t, s.db.QueryRow(`SELECT COUNT(*) FROM assignment_files WHERE assignment_id = ?`, a.ID).Scan(&files))
+	if files != 2 {
+		t.Fatalf("quedaron archivos de un intento fallido: %d", files)
 	}
 
 	sub := &Submission{SubmissionMeta: SubmissionMeta{GroupID: g.ID, AssignmentID: a.ID, StudentID: ana.ID, Success: true}, Code: "int main(){}"}
 	mustNoErr(t, s.AddSubmission(sub))
 	mustNoErr(t, s.DeleteAssignment(prof.ID, a.ID))
-	if _, err := os.Stat(s.assignmentDir(a.ID)); !os.IsNotExist(err) {
-		t.Fatal("la carpeta del taller sigue en disco")
-	}
 	got, err := s.SubmissionForTeacher(prof.ID, sub.ID)
 	mustNoErr(t, err)
 	if got.AssignmentID != "" {
@@ -103,7 +99,7 @@ func TestClassAdmin(t *testing.T) {
 		t.Fatalf("sus entregas siguen en la clase: %v", err)
 	}
 
-	a2, err := s.CreateAssignment(prof.ID, g.ID, "Taller 2", "Resta", "", nil, AssignmentPolicy{AllowLate: true}, []FileUpload{{Name: "x.txt", Body: strings.NewReader("x")}})
+	_, err = s.CreateAssignment(prof.ID, g.ID, "Taller 2", "Resta", "", nil, AssignmentPolicy{AllowLate: true}, []FileUpload{{Name: "x.txt", Body: strings.NewReader("x")}})
 	mustNoErr(t, err)
 	g2, err := s.CreateGroup(prof.ID, c.ID, "Grupo B")
 	mustNoErr(t, err)
@@ -117,9 +113,6 @@ func TestClassAdmin(t *testing.T) {
 	mustNoErr(t, s.DeleteCourse(prof.ID, c.ID))
 	if len(s.TeacherCourses(prof.ID)) != 0 {
 		t.Fatal("la materia sigue")
-	}
-	if _, err := os.Stat(s.assignmentDir(a2.ID)); !os.IsNotExist(err) {
-		t.Fatal("la carpeta del taller de la materia borrada sigue en disco")
 	}
 	var n int
 	mustNoErr(t, s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM class_groups) + (SELECT COUNT(*) FROM assignments) + (SELECT COUNT(*) FROM assignment_files)`).Scan(&n))

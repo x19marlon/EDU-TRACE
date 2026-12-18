@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -83,16 +84,24 @@ func OpenStore(dsn, dir string, ttl time.Duration) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, dir: dir, ttl: ttl, retention: DefaultRetention}, nil // almacen listo
+	s := &Store{db: db, dir: dir, ttl: ttl, retention: DefaultRetention}
+	if err := s.importAttachmentFiles(); err != nil { // adjuntos que quedaron en disco
+		db.Close()
+		return nil, fmt.Errorf("pasar adjuntos a la base: %w", err)
+	}
+	return s, nil // almacen listo
 }
 
 // Close cierra la base de datos.
 func (s *Store) Close() error { return s.db.Close() }
 
 // revisa que la base responda, lo usa /api/health
-func (s *Store) Ping() error {
+func (s *Store) Ping() error { return s.PingContext(context.Background()) }
+
+// igual que Ping pero con plazo, lo usa /readyz
+func (s *Store) PingContext(ctx context.Context) error {
 	var one int
-	return s.db.QueryRow(`SELECT 1`).Scan(&one) // consulta minima
+	return s.db.QueryRowContext(ctx, `SELECT 1`).Scan(&one) // consulta minima
 }
 
 
@@ -292,4 +301,11 @@ func (s *Store) RecordCompile(userID string) {
 func (s *Store) RecordFeedback(userID string) {
 	_, _ = s.db.Exec(`UPDATE users SET feedbacks = feedbacks + 1, last_active_at = ? WHERE id = ?`, // suma una retroalimentacion
 		fmtTime(time.Now()), userID)
+}
+
+// corre fn en una sola replica a la vez; si otra ya la esta corriendo no hace nada
+func (s *Store) Exclusive(ctx context.Context, name string, fn func()) {
+	if _, err := s.db.Exclusive(ctx, name, fn); err != nil {
+		slog.Error("candado de tarea", "tarea", name, "error", err)
+	}
 }
