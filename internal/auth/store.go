@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 	"github.com/marlon/edu-trace/internal/pgdb"
+	"context"
 )
 
 // Role identifica el tipo de cuenta.
@@ -56,8 +57,8 @@ type User struct {
 	ConsentVersion string `json:"-"` // version de la politica que acepto
 }
 
-//go:embed schema.sql
-var schemaSQL string // esquema de la base embebido en el binario
+//go:embed migrations/*.sql
+var migrations embed.FS // migraciones de la base embebidas en el binario
 
 // Store guarda los datos en PostgreSQL. Los adjuntos de los talleres
 // siguen en disco, en dir/assignments/.
@@ -78,9 +79,9 @@ func OpenStore(dsn, dir string, ttl time.Duration) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schemaSQL); err != nil { // crea las tablas que falten
+	if _, err := db.Migrate(context.Background(), migrations, "migrations"); err!= nil { // deja la base en ultima
 		db.Close()
-		return nil, fmt.Errorf("crear esquema: %w", err)
+		return nil, err
 	}
 	return &Store{db: db, dir: dir, ttl: ttl, retention: DefaultRetention}, nil // almacen listo
 }
@@ -175,7 +176,7 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ---------- Usuarios y sesiones ----------
+
 
 const userCols = `u.id, u.name, u.email, u.role, u.password_hash, u.created_at, u.compiles, u.feedbacks, u.last_active_at, u.recovery_hash, u.consent_at, u.consent_version` // columnas de un usuario en el orden que lee scanUser
 

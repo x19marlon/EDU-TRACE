@@ -89,11 +89,31 @@ Cada fase termina con criterios verificables y un commit.
 
 ### Fase 2 — Esquema versionado (migraciones)
 
-- `goose` con migraciones numeradas por servicio. `0001_inicial` es el esquema traducido de
-  la fase 1, con llaves foráneas, índices y restricciones explícitas.
-- Desaparecen `schema.sql` y `upgrade.go`, que lee `sqlite_master`.
-- En el PC se aplican al arrancar; en Kubernetes, en un Job previo al despliegue.
-- Regla: cambios compatibles hacia atrás (expandir y luego contraer) para desplegar sin cortes.
+- `goose` (como librería, sin CLI aparte) con migraciones numeradas por servicio:
+  `internal/auth/migrations/` y `internal/advices/migrations/`, embebidas en cada binario.
+  `00001_inicial.sql` es el esquema de la fase 1 tal cual, que ya trae llaves foráneas,
+  índices y restricciones. Usa `IF NOT EXISTS` para adoptar sin cambios las bases creadas en
+  la fase 1, que no tienen tabla de versión.
+- Desaparece `schema.sql`; `upgrade.go` ya se fue en la fase 1.
+- `pgdb.Migrate` aplica las pendientes al abrir cada store. Cada migración corre en su
+  transacción: si falla, se deshace entera y la versión no avanza. La versión de cada base
+  queda en su tabla `goose_db_version`.
+- Un candado de sesión de PostgreSQL (advisory lock) hace que, si arrancan varias réplicas a
+  la vez, solo una migre y las demás esperen (reintento cada segundo, hasta 5 minutos). Por eso
+  migrar al arrancar también es seguro en Kubernetes; el Job previo al despliegue de la
+  fase 7 es opcional y sirve para que un fallo de migración no tumbe los pods.
+- Reglas para una migración nueva:
+  - Archivo `NNNNN_descripcion.sql` con el siguiente número, que empieza con `-- +goose Up`.
+  - Nunca se edita una migración que ya está en `main`: se agrega otra.
+  - Solo hacia adelante, sin `-- +goose Down`; para deshacer se escribe otra migración.
+  - Compatibles hacia atrás (expandir y luego contraer): primero se agrega lo nuevo y el
+    código usa las dos formas; la columna o tabla vieja se borra en una migración posterior,
+    cuando ninguna versión desplegada la lee.
+  - `CREATE INDEX CONCURRENTLY` no puede ir en transacción: va sola en su archivo con
+    `-- +goose NO TRANSACTION`.
+- Hecho cuando las dos bases muestran versión 1 en `goose_db_version`, la base de desarrollo
+  de la fase 1 se adopta sin perder datos y las pruebas de `pgdb` cubren: aplicar una vez,
+  adoptar, réplicas en paralelo y migración fallida.
 
 ### Fase 3 — Estado fuera de los procesos
 
