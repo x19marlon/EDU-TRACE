@@ -86,6 +86,9 @@ func (c *Compiler) CompileAndTest(ctx context.Context, sourceCode string, stdin 
 	compileCmd := exec.CommandContext(compileCtx, name, args...) // preparacion del proceso externo
 	compileCmd.Dir = tmpDir // preparacion de g++ 
 	compileCmd.WaitDelay = time.Second // cierre de procesos por si g++ muere por timeout
+	if c.cfg.Sandbox != "none" {
+		compileCmd.Env = sandboxEnv() // el sandbox no hereda las claves del servidor
+	}
 
 	compileStdout := newLimitedBuffer(c.cfg.MaxOutputSize) // buffer con tamaño recortado para limitar la salida
 	compileStderr := newLimitedBuffer(c.cfg.MaxOutputSize) // buffer con tamaño recortado para limitar la salida pero si es error
@@ -146,6 +149,8 @@ func (c *Compiler) run(ctx context.Context, tmpDir, stdin string, display bool) 
 	runCmd.WaitDelay = time.Second // evitar bloqueos
 	if display && c.cfg.Sandbox == "none" {
 		runCmd.Env = append(os.Environ(), entradaEnvVar+"=1") // activar el modo educativo con variable de enterno
+	} else if c.cfg.Sandbox != "none" {
+		runCmd.Env = sandboxEnv() // el sandbox no hereda las claves del servidor
 	}
 
 	// flujo de lectura de entrada dada por el usuario o si esta vacio se hace con el eof

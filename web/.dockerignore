@@ -1,0 +1,11 @@
+# lo que se genera o se instala dentro de la imagen no se copia desde el PC
+node_modules
+.next
+.next-dev
+e2e
+test-results
+playwright-report
+*.tsbuildinfo
+.env*
+Dockerfile
+.dockerignore

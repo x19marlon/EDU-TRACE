@@ -247,3 +247,35 @@ func TestCompileExplainsRuntimeCrashes(t *testing.T) {
 		})
 	}
 }
+
+// el programa del estudiante no debe poder leer las variables del servidor en /proc
+func TestSandboxHidesServerEnv(t *testing.T) {
+	if _, err := exec.LookPath("g++"); err != nil {
+		t.Skip("g++ no está instalado")
+	}
+	if err := CheckSandbox("bwrap"); err != nil {
+		t.Skipf("sin sandbox: %v", err)
+	}
+	t.Setenv("EDUTRACE_SECRETO_PRUEBA", "clave-que-no-debe-salir") // simula SANDBOX_TOKEN y las claves del .env
+	c := New(&config.Config{GppPath: "g++", Sandbox: "bwrap", CompileTimeout: 30 * time.Second, RunTimeout: 5 * time.Second, MaxOutputSize: 10240, MaxSandboxes: 2})
+	code := `#include <dirent.h>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+int main() {
+    DIR* d = opendir("/proc");
+    while (dirent* e = readdir(d)) {
+        std::ifstream f(std::string("/proc/") + e->d_name + "/environ");
+        std::string s((std::istreambuf_iterator<char>(f)), {});
+        for (char& c : s) if (!c) c = ' ';
+        if (!s.empty()) std::cout << e->d_name << ": " << s << "\n";
+    }
+}`
+	res := c.CompileAndTest(context.Background(), code, "", nil)
+	if !res.Success {
+		t.Fatalf("no compiló o no corrió: %+v", res)
+	}
+	if strings.Contains(res.ProgramOutput, "clave-que-no-debe-salir") {
+		t.Fatalf("el programa leyó el entorno del servidor:\n%s", res.ProgramOutput)
+	}
+}

@@ -204,14 +204,60 @@ Migración `00002_estado_compartido.sql` del core: tablas `rate_hits` e `infligh
 
 ### Fase 5 — Contenedores
 
-- Imágenes: backend, ia y avisos (distroless), sandbox (con g++ y bubblewrap), web (Next
-  standalone). Ollama usa su imagen oficial.
-- Construcción en dos etapas, usuario sin privilegios, sistema de archivos de solo lectura
-  donde se pueda y multiarquitectura (amd64 y arm64).
-- Registro: `ghcr.io`, construido por GitHub Actions en cada push a `main`.
-- `docker compose` completo para desarrollo; `start.sh` se mantiene.
-- Primero se valida bubblewrap dentro del contenedor con los permisos mínimos. Es el mayor
-  riesgo del plan.
+- **Imágenes** (todas con usuario sin privilegios y raíz de solo lectura):
+
+  | Imagen | Base | Archivo | Tamaño aprox. |
+  |---|---|---|---|
+  | `edutrace-server` | distroless static | `Dockerfile`, objetivo `server` | 26 MB |
+  | `edutrace-ia` | distroless static, con `syllabus/` | `Dockerfile`, objetivo `ia` | 17 MB |
+  | `edutrace-avisos` | distroless static | `Dockerfile`, objetivo `avisos` | 23 MB |
+  | `edutrace-sandbox` | debian trixie-slim con g++, bubblewrap y util-linux | `Dockerfile`, objetivo `sandbox` | 490 MB |
+  | `edutrace-web` | distroless nodejs22, Next en modo `standalone` | `web/Dockerfile` | 300 MB |
+
+  Ollama usa la imagen oficial `ollama/ollama`.
+- **Construcción**: Go compila en la plataforma del equipo que construye para la de destino
+  (`BUILDPLATFORM` y `TARGETARCH`), sin emular. Solo el `apt` del sandbox y el `npm` de la web
+  corren emulados en arm64. El `.dockerignore` de la raíz es una lista de permitidos, así
+  `.env`, `CREDENCIALES.txt`, `data/` y `respaldos/` nunca entran a una imagen.
+- **La web lleva la dirección del backend escrita** al construir (`NEXT_PUBLIC_API_URL`, que
+  también va en la CSP). Hay una imagen por dirección: la del CI usa
+  `https://edutrace.ivanlastra.dev`.
+- **El core** guarda `DATA_DIR` en `/tmp/datos`: con PostgreSQL esa carpeta solo sirve para
+  importar adjuntos viejos y medir el disco, así que basta un tmpfs.
+- **bubblewrap dentro del contenedor** (el mayor riesgo, ya validado). Lo mínimo que necesita:
+  - un perfil seccomp, `deploy/docker/seccomp-sandbox.json`, que es el de Docker más `clone`,
+    `unshare`, `mount`, `umount2` y `pivot_root`, para crear sus namespaces sin
+    `CAP_SYS_ADMIN`;
+  - `systempaths=unconfined`: el kernel no deja montar un `/proc` nuevo si el de Docker tiene
+    rutas enmascaradas. En Kubernetes es `procMount: Unmasked`;
+  - `/tmp` como tmpfs con `exec`, para correr el binario compilado;
+  - nada más: sin `--privileged`, sin capacidades (`cap_drop: ALL`) y con `no-new-privileges`.
+  - probado en un PC sin AppArmor; en Ubuntu 24.04 falta revisar AppArmor (ver decisiones).
+
+  Probado desde código de estudiante: no hay red (ni internet ni DNS hacia el core), no se
+  ve el entorno del servidor, máximo 8 procesos y 256 MB de memoria.
+- **Arreglo de seguridad encontrado en la prueba**: el proceso `bwrap` padre queda visible en
+  `/proc/1/environ` dentro del sandbox, y heredaba todas las variables del servidor
+  (`SANDBOX_TOKEN` y, sin el servicio aparte, también las claves del `.env`). Ahora
+  `choom`, `bwrap` y `prlimit` reciben solo `PATH` (`sandboxEnv` en
+  `internal/compiler/sandbox.go`), con la prueba `TestSandboxHidesServerEnv`.
+- **`compose.yaml`**: sin perfil solo levanta PostgreSQL, como lo usa `start.sh`. Con
+  `--profile completo` levanta todo:
+  - redes `sandbox` e `ia` internas: el sandbox no tiene salida y la ia solo habla con el
+    core y con Ollama;
+  - `ollama-modelo` descarga el modelo la primera vez;
+  - los tokens internos salen del `.env`; si faltan se usan claves de desarrollo, que no
+    salen de las redes internas;
+  - usa los puertos 3000 y 8080, así que `start.sh` tiene que estar apagado.
+- **GitHub Actions**:
+  - `ci.yaml` gana un PostgreSQL 17 de servicio y el cliente 17 en el job del backend y en
+    el de accesibilidad. Desde la fase 1 esos dos jobs no podían pasar sin base.
+  - `imagenes.yaml` construye las cinco imágenes. En `main`, cuando el CI pasa, publica en
+    `ghcr.io/<dueño>/edutrace-<imagen>` para amd64 y arm64, con etiquetas `<commit>` y
+    `latest`. En un pull request que toca los Dockerfile solo prueba que construyan, en amd64.
+- Hecho cuando las cinco imágenes construyen y, con `compose --profile completo`, se puede
+  registrar una cuenta, compilar y correr código en el sandbox, los `/readyz` dan 200 y
+  todos los servicios se apagan con código 0 ante SIGTERM.
 
 ### Fase 6 — Manifiestos de Kubernetes
 
@@ -275,9 +321,13 @@ Migración `00002_estado_compartido.sql` del core: tablas `rate_hits` e `infligh
   En producción lo hace un CronJob que lo sube a Object Storage. Los respaldos continuos de
   CloudNativePG son una capa adicional para recuperar hasta un minuto exacto. La llave privada
   de `age` nunca está en el servidor.
-- **bubblewrap en el pod (fase 5):** se acepta seccomp y AppArmor `Unconfined` solo para el
-  sandbox, siempre sin privilegios, sin `CAP_SYS_ADMIN` y sin red. Si hace falta más que eso,
-  se consulta antes de seguir. El plan B es dejar el sandbox fuera del clúster con systemd.
+- **bubblewrap en el pod (fase 5):** se aceptaba seccomp y AppArmor `Unconfined` solo para el
+  sandbox, siempre sin privilegios, sin `CAP_SYS_ADMIN` y sin red. Al probarlo hizo falta
+  menos de seccomp: el perfil por defecto con cinco llamadas más, y además se desenmascara
+  `/proc` (`procMount: Unmasked` en Kubernetes). AppArmor no se pudo probar porque el PC
+  (Arch) no lo tiene. Ubuntu 24.04 limita los user namespaces con AppArmor, así que en la
+  fase 7 u 8 puede hacer falta AppArmor `Unconfined` para el sandbox, que ya estaba
+  aceptado. El plan B, el sandbox fuera del clúster con systemd, por ahora no hace falta.
 - **Pendiente de decidir con el usuario:** cuándo pasa el PC a PostgreSQL y se fusiona la
   rama, y si el entorno de pruebas actual (`edutrace-pruebas-*`, `cd.yaml`) se lleva a Kubernetes.
 
