@@ -13,6 +13,10 @@ if [ ! -x "$BIN" ]; then
 fi
 "$BIN"
 
+if [ -n "${BACKUP_DRILL_URL:-}" ]; then # simulacro de restauracion del respaldo recien creado
+  "$BIN" -simulacro "$(ls -t "${BACKUP_DIR:-respaldos}"/edutrace-* | head -1)"
+fi
+
 if [ -n "${RESPALDO_REMOTO:-}" ]; then
   echo "Copiando los respaldos a $RESPALDO_REMOTO"
   rsync -a --delete "${BACKUP_DIR:-respaldos}/" "$RESPALDO_REMOTO"

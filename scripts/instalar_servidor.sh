@@ -22,7 +22,7 @@ ARQ="$(dpkg --print-architecture)" # arm64 en Oracle Ampere, amd64 en otras maqu
 paso "1. Paquetes del sistema"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q git curl ca-certificates openssl build-essential bubblewrap util-linux sqlite3 rsync age caddy apparmor
+apt-get install -y -q git curl ca-certificates openssl build-essential bubblewrap util-linux sqlite3 postgresql-client rsync age caddy apparmor
 ok "g++, bubblewrap, sqlite3, Caddy y herramientas"
 
 paso "2. Go"

@@ -1,31 +1,40 @@
 package backup
 
+// Respaldos de las bases PostgreSQL del core y de avisos con pg_dump. Cada respaldo es un
+// tar.gz con core.dump y avisos.dump (formato propio de pg_dump), cifrado con age si hay clave.
+// Los adjuntos de los talleres viven en la base desde la fase 3, asi que van dentro de core.dump.
+
 import (
 	"archive/tar"
+	"bufio"
+	"bytes"
 	"compress/gzip"
-	"database/sql"
+	"context"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 	"filippo.io/age"
-	_ "modernc.org/sqlite"
 )
 
-// nombres de archivos y carpetas que se usan en los respaldos
+// nombres de archivos que se usan en los respaldos
 const (
-	dbName = "edutrace.db" // base de datos que se respalda
-	filesDir = "assignments" // carpeta de los adjuntos de los talleres
+	coreDump = "core.dump" // base del core
+	avisosDump = "avisos.dump" // base del servicio de avisos, si se respalda
+	legacyDB = "edutrace.db" // base SQLite de los respaldos de antes de la fase 4
 	prefix = "edutrace-" // inicio del nombre de cada respaldo
 	suffix = ".tar.gz" // respaldo comprimido
 	encrypted = ".age" // extension extra si esta cifrado
-	avisosName = "avisos.db" // base del servicio de avisos, va en el mismo respaldo si existe
 )
+
+// respaldo de antes de la fase 4, con SQLite: no se restaura con pg_restore
+var ErrLegacy = errors.New("es un respaldo de SQLite (antes de la fase 4): extráelo con tar y pásalo con cmd/mudanza")
 
 // error cuando el respaldo esta cifrado y no se dio la clave privada
 var ErrNeedIdentity = errors.New("el respaldo está cifrado: indica la clave privada con -identidad o BACKUP_IDENTITY")
@@ -85,6 +94,57 @@ func openArchive(path string, ids []age.Identity) (io.ReadCloser, error) {
 	return archiveReader{Reader: r, file: f}, nil
 }
 
+// direccion sin contraseña y variables de entorno para pg_dump, pg_restore y psql,
+// asi la contraseña no aparece en la lista de procesos
+func pgArgs(dsn string) (string, []string, error) {
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		return "", nil, errors.New("la dirección de la base debe ser postgres://usuario:clave@host:puerto/base")
+	}
+	env := os.Environ()
+	if u.User != nil {
+		if pw, ok := u.User.Password(); ok { // la clave va por PGPASSWORD
+			env = append(env, "PGPASSWORD="+pw)
+			u.User = url.User(u.User.Username())
+		}
+	}
+	return u.String(), env, nil
+}
+
+// corre una herramienta de PostgreSQL y devuelve su error con lo que dijo por stderr
+func run(ctx context.Context, dsn string, stdin io.Reader, stdout io.Writer, name string, args ...string) error {
+	conn, env, err := pgArgs(dsn)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, name, append(args, "--dbname="+conn)...)
+	cmd.Env = env
+	cmd.Stdin, cmd.Stdout = stdin, stdout
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("%s: %s", name, msg)
+	}
+	return nil
+}
+
+// vuelca una base a un archivo con el formato propio de pg_dump (sin comprimir, el tar.gz ya comprime)
+func dump(ctx context.Context, dsn, dst string) error {
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // solo el dueño lo lee
+	if err != nil {
+		return err
+	}
+	err = run(ctx, dsn, nil, out, "pg_dump", "--format=custom", "--compress=0", "--no-owner", "--no-privileges")
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
 // cifra un archivo con las claves publicas y lo guarda en dst
 func encryptFile(src, dst string, recipients []age.Recipient) error {
 	in, err := os.Open(src) // archivo sin cifrar
@@ -114,8 +174,7 @@ type Summary struct {
 	Users int // usuarios en la base
 	Courses int // materias
 	Submissions int // entregas
-	Files int // adjuntos registrados
-	MissingFiles int // adjuntos registrados que no estan en disco
+	Files int // adjuntos de los talleres
 	Notices int // avisos en la base del servicio de avisos, -1 si el respaldo no la trae
 }
 
@@ -128,44 +187,37 @@ func (s Summary) String() string {
 	return out
 }
 
-// crea un respaldo de la base y los adjuntos, lo verifica y si hay claves lo cifra
-func Create(dataDir, avisosDir, destDir string, now time.Time, recipients []age.Recipient) (string, Summary, error) {
-	if _, err := os.Stat(filepath.Join(dataDir, dbName)); err != nil { // revisa que exista la base
-		return "", Summary{}, fmt.Errorf("no encuentro la base: %w", err)
-	}
-	if err := os.MkdirAll(destDir, 0o700); err != nil { // crea la carpeta de respaldos
+// crea un respaldo de la base del core y, si avisosURL no esta vacio, de la de avisos.
+// lo verifica leyendolo entero y, si hay claves, lo cifra
+func Create(ctx context.Context, coreURL, avisosURL, destDir string, now time.Time, recipients []age.Recipient) (string, Summary, error) {
+	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return "", Summary{}, err
 	}
-	work, err := os.MkdirTemp(destDir, ".respaldo-") // carpeta temporal de trabajo
+	work, err := os.MkdirTemp(destDir, ".respaldo-") // carpeta temporal, se borra al final
 	if err != nil {
 		return "", Summary{}, err
 	}
-	defer os.RemoveAll(work) // borra la carpeta temporal al terminar
-	avisosSnap := "" // vacio si no hay servicio de avisos
-	if avisosDir != "" {
-		if _, err := os.Stat(filepath.Join(avisosDir, avisosName)); err == nil { // solo si la base existe
-			avisosSnap = filepath.Join(work, avisosName)
-			if err := snapshotDB(filepath.Join(avisosDir, avisosName), avisosSnap); err != nil {
-				return "", Summary{}, fmt.Errorf("copiar la base de avisos: %w", err)
-			}
+	defer os.RemoveAll(work)
+	files := []string{coreDump}
+	if err := dump(ctx, coreURL, filepath.Join(work, coreDump)); err != nil { // vuelca el core
+		return "", Summary{}, fmt.Errorf("respaldar el core: %w", err)
+	}
+	if avisosURL != "" { // vuelca avisos en el mismo respaldo
+		if err := dump(ctx, avisosURL, filepath.Join(work, avisosDump)); err != nil {
+			return "", Summary{}, fmt.Errorf("respaldar avisos: %w", err)
 		}
+		files = append(files, avisosDump)
 	}
-	// copia consistente de la base aunque el servidor este escribiendo
-	snapshot := filepath.Join(work, dbName)
-	if err := snapshotDB(filepath.Join(dataDir, dbName), snapshot); err != nil {
-		return "", Summary{}, fmt.Errorf("copiar la base: %w", err)
+	s, err := Inspect(ctx, work) // lee los volcados enteros antes de darlos por buenos
+	if err != nil {
+		return "", Summary{}, err
 	}
-	// empaquetado y verificacion
 	name := filepath.Join(destDir, prefix+now.Format("20060102-150405")+suffix) // nombre con fecha y hora
 	tmp := filepath.Join(work, "respaldo"+suffix)
-	if err := writeArchive(tmp, snapshot, avisosSnap, filepath.Join(dataDir, filesDir)); err != nil { // comprime las bases y los adjuntos
+	if err := writeArchive(tmp, work, files); err != nil {
 		return "", Summary{}, err
 	}
-	summary, err := Verify(tmp, nil) // extrae y revisa antes de darlo por bueno
-	if err != nil {
-		return "", Summary{}, fmt.Errorf("el respaldo no pasó la verificación: %w", err)
-	}
-	if len(recipients) > 0 { // hay clave publica, se cifra
+	if len(recipients) > 0 { // cifra si hay clave publica
 		name += encrypted
 		sealed := filepath.Join(work, "respaldo"+suffix+encrypted)
 		if err := encryptFile(tmp, sealed, recipients); err != nil {
@@ -176,48 +228,23 @@ func Create(dataDir, avisosDir, destDir string, now time.Time, recipients []age.
 	if err := os.Rename(tmp, name); err != nil { // mueve el respaldo terminado a su lugar final
 		return "", Summary{}, err
 	}
-	return name, summary, nil
+	return name, s, nil
 }
 
-// copia una base SQLite a otro archivo aunque el servicio este escribiendo
-func snapshotDB(src, dst string) error {
-	db, err := sql.Open("sqlite", "file:"+src+"?mode=ro&_pragma=busy_timeout(10000)") // abre en solo lectura
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	_, err = db.Exec(`VACUUM INTO ?`, dst) // SQLite copia la base completa a otro archivo
-	return err
-}
-
-// escribe un tar.gz con la copia de la base, la de avisos si hay y la carpeta de adjuntos
-func writeArchive(path, snapshot, avisosSnap, files string) error {
+// escribe un tar.gz con los volcados
+func writeArchive(path, dir string, files []string) error {
 	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	gz := gzip.NewWriter(out) // compresion
 	tw := tar.NewWriter(gz) // empaquetado
-	err = addFile(tw, snapshot, dbName) // primero la base
-	if err == nil && avisosSnap != "" { // la base de avisos si se respaldo
-		err = addFile(tw, avisosSnap, avisosName)
+	for _, name := range files {
+		if err = addFile(tw, filepath.Join(dir, name), name); err != nil {
+			break
+		}
 	}
-	if err == nil {
-		err = filepath.WalkDir(files, func(p string, d fs.DirEntry, err error) error { // recorre los adjuntos
-			if errors.Is(err, fs.ErrNotExist) && p == files { // todavia no hay adjuntos
-				return filepath.SkipDir
-			}
-			if err != nil || !d.Type().IsRegular() { // salta carpetas y enlaces
-				return err
-			}
-			rel, err := filepath.Rel(filepath.Dir(files), p) // ruta relativa dentro del respaldo
-			if err != nil {
-				return err
-			}
-			return addFile(tw, p, filepath.ToSlash(rel))
-		})
-	}
-	for _, c := range []io.Closer{tw, gz, out} { // cierra en orden tar, gzip y archivo
+	for _, c := range []io.Closer{tw, gz, out} { // cierra en orden y conserva el primer error
 		if cerr := c.Close(); err == nil {
 			err = cerr
 		}
@@ -225,37 +252,25 @@ func writeArchive(path, snapshot, avisosSnap, files string) error {
 	return err
 }
 
-// agrega un archivo al tar con el nombre indicado
+// agrega un archivo al tar
 func addFile(tw *tar.Writer, path, name string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	st, err := f.Stat() // tamaño y fecha del archivo
+	st, err := f.Stat()
 	if err != nil {
 		return err
 	}
-	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: st.Size(), ModTime: st.ModTime(), Typeflag: tar.TypeReg}); err != nil { // encabezado del archivo en el tar
+	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: st.Size(), ModTime: st.ModTime(), Typeflag: tar.TypeReg}); err != nil {
 		return err
 	}
-	_, err = io.Copy(tw, f) // contenido del archivo
+	_, err = io.Copy(tw, f)
 	return err
 }
 
-// valida que una ruta del respaldo no salga de la carpeta destino y sea un archivo esperado
-func safeName(name string) (string, error) {
-	clean := filepath.Clean(filepath.FromSlash(name)) // ruta normalizada
-	if name == "" || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) { // evita rutas absolutas o con .. para escribir fuera
-		return "", fmt.Errorf("ruta no permitida en el respaldo: %q", name)
-	}
-	if clean != dbName && clean != avisosName && !strings.HasPrefix(clean, filesDir+string(filepath.Separator)) { // solo las bases y los adjuntos
-		return "", fmt.Errorf("archivo inesperado en el respaldo: %q", name)
-	}
-	return clean, nil
-}
-
-// extrae un respaldo en una carpeta nueva
+// extrae los volcados de un respaldo en una carpeta nueva
 func Extract(archive, dir string, ids []age.Identity) error {
 	if _, err := os.Stat(dir); err == nil { // no se sobrescribe una carpeta existente
 		return fmt.Errorf("%s ya existe: elige una carpeta nueva", dir)
@@ -273,31 +288,26 @@ func Extract(archive, dir string, ids []age.Identity) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tr := tar.NewReader(gz) // lee los archivos del tar
+	tr := tar.NewReader(gz)
 	for {
-		h, err := tr.Next() // siguiente archivo
-		if err == io.EOF { // ya no hay mas archivos
+		h, err := tr.Next()
+		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return err
 		}
-		if h.Typeflag != tar.TypeReg { // rechaza enlaces y archivos especiales
-			return fmt.Errorf("el respaldo solo debe tener archivos normales: %q", h.Name)
+		if h.Name == legacyDB { // respaldo viejo de SQLite
+			return ErrLegacy
 		}
-		name, err := safeName(h.Name) // valida la ruta
+		if h.Typeflag != tar.TypeReg || (h.Name != coreDump && h.Name != avisosDump) { // solo los dos volcados, sin rutas
+			continue // los adjuntos sueltos de respaldos viejos no se extraen
+		}
+		out, err := os.OpenFile(filepath.Join(dir, h.Name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dir, name) // ruta final del archivo
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return err
-		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(out, tr) // escribe el contenido
+		_, err = io.Copy(out, tr)
 		if cerr := out.Close(); err == nil {
 			err = cerr
 		}
@@ -305,85 +315,157 @@ func Extract(archive, dir string, ids []age.Identity) error {
 			return err
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, dbName)); err != nil { // el respaldo debe traer la base
-		return fmt.Errorf("el respaldo no tiene la base de datos: %w", err)
+	if _, err := os.Stat(filepath.Join(dir, coreDump)); err != nil { // el respaldo debe traer el core
+		return fmt.Errorf("el respaldo no tiene la base del core: %w", err)
 	}
 	return nil
 }
 
-// revisa la integridad de la base de una carpeta y cuenta lo que contiene
-func Inspect(dataDir string) (Summary, error) {
-	s := Summary{Notices: -1} // sin base de avisos hasta que se encuentre
-	if err := inspectAvisos(filepath.Join(dataDir, avisosName), &s); err != nil {
-		return s, err
-	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, dbName)+"?mode=ro") // abre en solo lectura
+// lee los volcados de una carpeta de principio a fin con pg_restore (si estan dañados falla)
+// y cuenta las filas de las tablas principales
+func Inspect(ctx context.Context, dir string) (Summary, error) {
+	s := Summary{Notices: -1}
+	core, err := countRows(ctx, filepath.Join(dir, coreDump))
 	if err != nil {
-		return s, err
+		return s, fmt.Errorf("volcado del core: %w", err)
 	}
-	defer db.Close()
-	var check string
-	if err := db.QueryRow(`PRAGMA integrity_check`).Scan(&check); err != nil { // SQLite revisa que la base no este dañada
-		return s, fmt.Errorf("revisar la base: %w", err)
-	}
-	if check != "ok" {
-		return s, fmt.Errorf("la base está dañada: %s", check)
-	}
-	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM courses), (SELECT COUNT(*) FROM submissions)`).
-		Scan(&s.Users, &s.Courses, &s.Submissions); err != nil { // cuenta usuarios, materias y entregas
-		return s, err
-	}
-	rows, err := db.Query(`SELECT assignment_id, id FROM assignment_files`) // adjuntos registrados en la base
-	if err != nil {
-		return s, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var assignment, id string
-		if err := rows.Scan(&assignment, &id); err != nil {
-			return s, err
+	s.Users, s.Courses, s.Submissions, s.Files = core["users"], core["courses"], core["submissions"], core["assignment_files"]
+	if _, err := os.Stat(filepath.Join(dir, avisosDump)); err == nil { // el respaldo trae avisos
+		avisos, err := countRows(ctx, filepath.Join(dir, avisosDump))
+		if err != nil {
+			return s, fmt.Errorf("volcado de avisos: %w", err)
 		}
-		s.Files++
-		if _, err := os.Stat(filepath.Join(dataDir, filesDir, assignment, id)); err != nil { // el adjunto no esta en disco
-			s.MissingFiles++
-		}
+		s.Notices = avisos["notifications"]
 	}
-	return s, rows.Err()
+	if core["goose_db_version"] == 0 { // un volcado sin la tabla de versiones no es de EduTrace
+		return s, errors.New("el volcado del core no tiene la versión del esquema")
+	}
+	return s, nil
 }
 
-// revisa la base de avisos si existe y cuenta sus avisos
-func inspectAvisos(path string, s *Summary) error {
-	if _, err := os.Stat(path); err != nil { // el respaldo no trae avisos
-		return nil
-	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+// convierte un volcado a SQL y cuenta las filas de cada COPY, sin tocar ninguna base
+func countRows(ctx context.Context, path string) (map[string]int, error) {
+	cmd := exec.CommandContext(ctx, "pg_restore", "--data-only", "--file=-", path)
+	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer db.Close()
-	var check string
-	if err := db.QueryRow(`PRAGMA integrity_check`).Scan(&check); err != nil || check != "ok" { // SQLite revisa que la base no este dañada
-		return fmt.Errorf("la base de avisos está dañada: %v %s", err, check)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("pg_restore: %w (instala el cliente de PostgreSQL)", err)
 	}
-	return db.QueryRow(`SELECT COUNT(*) FROM notifications`).Scan(&s.Notices)
+	counts := map[string]int{}
+	r := bufio.NewReaderSize(out, 1<<16)
+	table := "" // tabla del COPY en curso
+	start := true // la linea que sigue empieza al principio
+	for {
+		line, isPrefix, err := r.ReadLine() // las filas con adjuntos pueden ser muy largas
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			cmd.Wait()
+			return nil, err
+		}
+		if start {
+			switch {
+			case table == "" && bytes.HasPrefix(line, []byte("COPY public.")): // empieza una tabla
+				name := line[len("COPY public."):]
+				table = string(name[:bytes.IndexAny(name, " (")])
+			case table != "" && string(line) == `\.`: // termina la tabla
+				table = ""
+			case table != "":
+				counts[table]++ // una fila
+			}
+		}
+		start = !isPrefix
+	}
+	if err := cmd.Wait(); err != nil {
+		return nil, fmt.Errorf("pg_restore: %s", strings.TrimSpace(stderr.String()))
+	}
+	return counts, nil
 }
 
-// extrae un respaldo en una carpeta temporal y revisa que este completo
-func Verify(archive string, ids []age.Identity) (Summary, error) {
-	work, err := os.MkdirTemp("", "edutrace-verificar-") // carpeta temporal
+// verifica que un respaldo se pueda descifrar, descomprimir y leer entero
+func Verify(ctx context.Context, archive string, ids []age.Identity) (Summary, error) {
+	dir, err := os.MkdirTemp("", "edutrace-verificar-")
 	if err != nil {
 		return Summary{}, err
 	}
-	defer os.RemoveAll(work) // se borra al terminar
-	dir := filepath.Join(work, "datos")
+	defer os.RemoveAll(dir)
+	dir = filepath.Join(dir, "x") // Extract pide una carpeta que no exista
 	if err := Extract(archive, dir, ids); err != nil {
 		return Summary{}, err
 	}
-	s, err := Inspect(dir) // revisa la base extraida
-	if err == nil && s.MissingFiles > 0 { // faltan adjuntos
-		err = fmt.Errorf("faltan %d de %d archivos de talleres", s.MissingFiles, s.Files)
+	return Inspect(ctx, dir)
+}
+
+// reemplaza todo el contenido de una base por el de un volcado, en una sola transaccion:
+// si algo falla la base queda como estaba
+func restoreDump(ctx context.Context, dumpFile, dsn string) error {
+	sqlText, err := os.CreateTemp("", "edutrace-restaurar-*.sql")
+	if err != nil {
+		return err
 	}
-	return s, err
+	defer os.Remove(sqlText.Name())
+	defer sqlText.Close()
+	sqlText.WriteString("DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n") // borra todo, tambien tablas que el volcado no trae
+	cmd := exec.CommandContext(ctx, "pg_restore", "--no-owner", "--no-privileges", "--file=-", dumpFile)
+	cmd.Stdout = sqlText
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("pg_restore: %s", strings.TrimSpace(stderr.String()))
+	}
+	if _, err := sqlText.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return run(ctx, dsn, sqlText, io.Discard, "psql", "--quiet", "--no-psqlrc", "--set=ON_ERROR_STOP=1", "--single-transaction", "--file=-")
+}
+
+// restaura un respaldo en las bases. avisosURL vacio salta avisos aunque el respaldo lo traiga
+func Restore(ctx context.Context, archive string, ids []age.Identity, coreURL, avisosURL string) (Summary, error) {
+	dir, err := os.MkdirTemp("", "edutrace-restaurar-")
+	if err != nil {
+		return Summary{}, err
+	}
+	defer os.RemoveAll(dir)
+	dir = filepath.Join(dir, "x")
+	if err := Extract(archive, dir, ids); err != nil {
+		return Summary{}, err
+	}
+	s, err := Inspect(ctx, dir) // no se toca ninguna base si el respaldo esta dañado
+	if err != nil {
+		return s, err
+	}
+	if err := restoreDump(ctx, filepath.Join(dir, coreDump), coreURL); err != nil {
+		return s, fmt.Errorf("restaurar el core: %w", err)
+	}
+	if s.Notices >= 0 && avisosURL != "" {
+		if err := restoreDump(ctx, filepath.Join(dir, avisosDump), avisosURL); err != nil {
+			return s, fmt.Errorf("restaurar avisos (el core ya quedó restaurado): %w", err)
+		}
+	}
+	return s, nil
+}
+
+// restaura solo el volcado de un servicio (core o avisos) en una base, lo usa el simulacro
+func RestoreOne(ctx context.Context, archive string, ids []age.Identity, which, dsn string) error {
+	dir, err := os.MkdirTemp("", "edutrace-simulacro-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	dir = filepath.Join(dir, "x")
+	if err := Extract(archive, dir, ids); err != nil {
+		return err
+	}
+	name := coreDump
+	if which == "avisos" {
+		name = avisosDump
+	}
+	return restoreDump(ctx, filepath.Join(dir, name), dsn)
 }
 
 // lista los respaldos de una carpeta ordenados del mas antiguo al mas reciente

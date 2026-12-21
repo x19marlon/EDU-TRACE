@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+# restaura un respaldo en las bases PostgreSQL de DATABASE_URL y AVISOS_DATABASE_URL.
+# antes saca un respaldo de seguridad del estado actual; si la app no arranca, vuelve a el
 set -euo pipefail
 
 if [ $# -ne 1 ]; then
-  echo "Uso: $0 respaldos/edutrace-AAAAMMDD-HHMMSS.tar.gz"
+  echo "Uso: $0 respaldos/edutrace-AAAAMMDD-HHMMSS.tar.gz[.age]"
   exit 1
 fi
 ARCHIVO="$(realpath "$1")"
@@ -12,67 +14,57 @@ if [ -f .env ]; then
   source .env
   set +a
 fi
-DATOS="${DATA_DIR:-data}"
-AVISOS_DATOS="${AVISOS_DATA_DIR:-data-avisos}"
+: "${DATABASE_URL:?falta DATABASE_URL en .env}"
 AVISOS_SERVICIO="${AVISOS_SERVICIO:-edutrace-avisos}"
 SERVICIO="${SERVICIO:-edutrace-backend}"
 SYSTEMCTL="${SYSTEMCTL:-sudo systemctl}"
-SALUD="${SALUD:-http://127.0.0.1:${PORT:-8080}/api/health}"
+SALUD="${SALUD:-http://127.0.0.1:${PORT:-8080}/readyz}"
 BIN="${BIN:-bin/edutrace-respaldo}"
+SEGURIDAD="${BACKUP_DIR:-respaldos}/antes-de-restaurar"
 if [ ! -x "$BIN" ]; then
   go build -o "$BIN" ./cmd/respaldo
 fi
-FECHA="$(date +%Y%m%d-%H%M%S)"
-NUEVO="$DATOS.restaurando-$FECHA"
-ANTES="$DATOS.antes-$FECHA"
 
 echo "1. Verificando $ARCHIVO"
 "$BIN" -verificar "$ARCHIVO"
-echo "2. Extrayendo en $NUEVO"
-"$BIN" -restaurar "$ARCHIVO" -en "$NUEVO"
-CON_AVISOS=""
-if [ -f "$NUEVO/avisos.db" ]; then
-  CON_AVISOS=1
-  mkdir -p "$AVISOS_DATOS.restaurando-$FECHA"
-  mv "$NUEVO/avisos.db" "$AVISOS_DATOS.restaurando-$FECHA/avisos.db"
-  echo "   el respaldo trae la base de avisos: se restaura en $AVISOS_DATOS"
-fi
 
-read -r -p "Se detendrá $SERVICIO y los datos actuales pasarán a $ANTES. ¿Continuar? [s/N] " RESPUESTA
+read -r -p "Se detendrán $SERVICIO y $AVISOS_SERVICIO y sus bases se REEMPLAZARÁN por el respaldo. ¿Continuar? [s/N] " RESPUESTA
 if [ "$RESPUESTA" != "s" ] && [ "$RESPUESTA" != "S" ]; then
-  rm -rf "$NUEVO" "$AVISOS_DATOS.restaurando-$FECHA"
   echo "Cancelado: no se cambió nada."
   exit 1
 fi
 
-echo "3. Deteniendo $SERVICIO"
+echo "2. Respaldo de seguridad del estado actual en $SEGURIDAD"
+"$BIN" -destino "$SEGURIDAD" -conservar 0
+ACTUAL="$(ls -t "$SEGURIDAD"/edutrace-* | head -1)"
+
+echo "3. Deteniendo los servicios"
 $SYSTEMCTL stop "$SERVICIO"
-mv "$DATOS" "$ANTES"
-mv "$NUEVO" "$DATOS"
-if [ -n "$CON_AVISOS" ]; then
-  $SYSTEMCTL stop "$AVISOS_SERVICIO"
-  [ -d "$AVISOS_DATOS" ] && mv "$AVISOS_DATOS" "$AVISOS_DATOS.antes-$FECHA"
-  mv "$AVISOS_DATOS.restaurando-$FECHA" "$AVISOS_DATOS"
-  $SYSTEMCTL start "$AVISOS_SERVICIO"
+$SYSTEMCTL stop "$AVISOS_SERVICIO" 2>/dev/null || true
+
+echo "4. Restaurando"
+if ! "$BIN" -restaurar "$ARCHIVO"; then
+  echo " Falló la restauración: las bases no cambiaron"
+  $SYSTEMCTL start "$AVISOS_SERVICIO" 2>/dev/null || true
+  $SYSTEMCTL start "$SERVICIO"
+  exit 1
 fi
-echo "4. Iniciando $SERVICIO"
+
+echo "5. Iniciando los servicios"
+$SYSTEMCTL start "$AVISOS_SERVICIO" 2>/dev/null || true
 $SYSTEMCTL start "$SERVICIO"
 for _ in $(seq 1 30); do
   if curl -fsS "$SALUD" > /dev/null 2>&1; then
-    echo " Restaurado el respaldo. Los datos anteriores quedaron en $ANTES${CON_AVISOS:+ y $AVISOS_DATOS.antes-$FECHA}, bórralos cuando confirmes que todo está bien."
+    echo " Restaurado. El estado anterior quedó en $ACTUAL, bórralo cuando confirmes que todo está bien."
     exit 0
   fi
   sleep 2
 done
-echo " EduTrace no pudo arrancar con el respaldo, vuelvo a los datos anteriores"
+
+echo " EduTrace no arrancó con el respaldo, vuelvo al estado anterior"
 $SYSTEMCTL stop "$SERVICIO"
-mv "$DATOS" "$NUEVO"
-mv "$ANTES" "$DATOS"
-if [ -n "$CON_AVISOS" ] && [ -d "$AVISOS_DATOS.antes-$FECHA" ]; then
-  $SYSTEMCTL stop "$AVISOS_SERVICIO"
-  mv "$AVISOS_DATOS" "$AVISOS_DATOS.restaurando-$FECHA"
-  mv "$AVISOS_DATOS.antes-$FECHA" "$AVISOS_DATOS"
-  $SYSTEMCTL start "$AVISOS_SERVICIO"
-fi
+$SYSTEMCTL stop "$AVISOS_SERVICIO" 2>/dev/null || true
+"$BIN" -restaurar "$ACTUAL"
+$SYSTEMCTL start "$AVISOS_SERVICIO" 2>/dev/null || true
 $SYSTEMCTL start "$SERVICIO"
 exit 1

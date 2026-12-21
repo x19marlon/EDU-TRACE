@@ -165,11 +165,42 @@ Migración `00002_estado_compartido.sql` del core: tablas `rate_hits` e `infligh
 
 ### Fase 4 — Mudanza de datos y respaldos
 
-- Programa de un solo uso que copia de SQLite a PostgreSQL, respeta el orden de las llaves
-  foráneas, convierte los tipos, ajusta las secuencias y compara los conteos tabla por tabla.
-  Se ensaya primero con una copia.
-- Respaldos con `pg_dump` y `pg_restore` de las dos bases, cifrados con `age`. Se adaptan
-  `respaldar.sh`, `restaurar.sh` y el paquete `backup`. Simulacro de restauración obligatorio.
+- **Mudanza** con `cmd/mudanza` (paquete `internal/mudanza`), de un solo uso:
+  - Lee `data/edutrace.db` y `data-avisos/avisos.db` en solo lectura; no los borra.
+  - Aplica las migraciones en las bases destino, revisa que SQLite no tenga llaves foráneas
+    rotas y copia tabla por tabla en el orden de las llaves.
+  - Convierte tipos: 0/1 a BOOLEAN, texto RFC 3339 a TIMESTAMPTZ (queda en microsegundos) y
+    enteros a DOUBLE PRECISION donde toca. Rechaza textos con `\0`.
+  - Ajusta las secuencias de identidad al mayor id copiado y compara los conteos tabla por
+    tabla. Todo va en una transacción por base: si algo falla no queda nada a medias.
+  - Al terminar abre el store, que pasa a la base los adjuntos de `data/assignments`.
+  - `-ensayo` hace todo y deshace al final. Sin `-reemplazar` se niega si el destino tiene
+    datos; con `-reemplazar` vacía las tablas en la misma transacción.
+- **Respaldos** con `cmd/respaldo` (paquete `internal/backup`):
+  - `pg_dump --format=custom` de las dos bases, en un `tar.gz` con `core.dump` y
+    `avisos.dump`, cifrado con `age` si hay `BACKUP_RECIPIENT`. Los adjuntos van dentro de
+    `core.dump`. La contraseña va por `PGPASSWORD`, nunca en la línea de comandos.
+  - Antes de guardarlo lo lee entero con `pg_restore` y cuenta usuarios, materias, entregas,
+    adjuntos y avisos. Se conservan los últimos `BACKUP_KEEP`.
+  - `-verificar` descifra, descomprime y lee todo sin tocar ninguna base.
+  - `-restaurar` reemplaza las bases en una sola transacción por base (`DROP SCHEMA public` y
+    el volcado), con el rol de la app, que es dueño de su base. Si falla, la base queda como
+    estaba.
+  - `-simulacro` restaura en una base desechable (`BACKUP_DRILL_URL`, el nombre debe
+    terminar en `_simulacro`) y abre el store de la app sobre ella. `respaldar.sh` lo corre
+    después de cada respaldo si la variable está definida.
+  - Un respaldo viejo de SQLite se reconoce y se rechaza con un mensaje que manda a extraerlo
+    con `tar` y pasarlo con `cmd/mudanza`.
+- `restaurar.sh`:
+  1. verifica el respaldo y pide confirmación;
+  2. saca un respaldo de seguridad del estado actual en `respaldos/antes-de-restaurar`;
+  3. detiene los servicios y restaura;
+  4. arranca y espera `/readyz`; si no arranca, vuelve al respaldo de seguridad.
+- El servidor necesita `postgresql-client` de la misma versión mayor o más nueva que el
+  servidor (lo instala `instalar_servidor.sh`).
+- En Kubernetes (fase 7) lo mismo corre como CronJob que sube el respaldo a Object Storage.
+- Hecho cuando la mudanza de los datos reales da conteos iguales, la app arranca con ellos y
+  un respaldo cifrado pasa verificar, simulacro y restaurar con el rol de la app.
 
 ### Fase 5 — Contenedores
 
