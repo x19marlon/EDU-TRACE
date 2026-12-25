@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
-# Imagenes del backend: server, ia, avisos y sandbox (la web tiene la suya en web/Dockerfile)
+# Imagenes del backend: server, ia, avisos, sandbox y operacion (la web tiene la suya en web/Dockerfile)
 # Una imagen por objetivo, por ejemplo: docker build --target server -t edutrace-server .
 # Necesita BuildKit (docker buildx), que llena BUILDPLATFORM, TARGETOS y TARGETARCH solo
 
 # plataforma del equipo que construye, para compilar Go sin emular la otra arquitectura
 ARG BUILDPLATFORM
 
-# etapa 1: compila los cuatro binarios para la arquitectura de destino (amd64 o arm64)
+# etapa 1: compila los binarios para la arquitectura de destino (amd64 o arm64)
 FROM --platform=$BUILDPLATFORM golang:1.26-trixie AS go
 ARG TARGETOS=linux
 ARG TARGETARCH
@@ -17,7 +17,7 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 # binarios estaticos sin rutas del equipo ni simbolos de depuracion
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/server ./cmd/ai_service ./cmd/advices ./cmd/sandbox
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/server ./cmd/ai_service ./cmd/advices ./cmd/sandbox ./cmd/respaldo
 
 # core: sin shell ni paquetes, usuario nonroot (65532)
 FROM gcr.io/distroless/static-debian13:nonroot AS server
@@ -61,3 +61,15 @@ ENV SANDBOX_HOST=0.0.0.0 SANDBOX_PORT=8090 SANDBOX=bwrap
 USER 10001:10001
 EXPOSE 8090
 ENTRYPOINT ["/app/sandbox"]
+
+# operacion: respaldos y vigilancia que corren como CronJob en Kubernetes
+# pg_dump 17 como el servidor, rclone para subir los respaldos y lo que usa vigilar.sh
+FROM alpine:3.25 AS operacion
+RUN apk add --no-cache bash coreutils curl python3 rclone postgresql17-client \
+ && adduser -D -H -u 10002 -s /sbin/nologin operacion
+COPY --from=go /out/respaldo /usr/local/bin/respaldo
+COPY scripts/respaldar.sh scripts/vigilar.sh /app/scripts/
+ENV BIN=/usr/local/bin/respaldo BACKUP_DIR=/respaldos
+WORKDIR /app
+USER 10002:10002
+ENTRYPOINT ["/app/scripts/respaldar.sh"]

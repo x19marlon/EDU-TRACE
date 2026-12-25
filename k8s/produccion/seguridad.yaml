@@ -1,0 +1,30 @@
+# encabezados de seguridad del Caddyfile, ahora como middleware de Traefik (k3s)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: seguridad
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: true
+    contentTypeNosniff: true
+    frameDeny: true
+    referrerPolicy: strict-origin-when-cross-origin
+    permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
+    customResponseHeaders:
+      Server: "" # no dice que servidor es
+      X-Powered-By: ""
+---
+# Let's Encrypt para el dominio; cert-manager lo renueva solo
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: CAMBIAR@correo.ejemplo # avisos de vencimiento de Let's Encrypt
+    privateKeySecretRef: { name: letsencrypt-cuenta }
+    solvers:
+      - http01:
+          ingress: { ingressClassName: traefik }

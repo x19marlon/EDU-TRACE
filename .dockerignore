@@ -6,3 +6,5 @@
 !cmd/
 !internal/
 !syllabus/
+!scripts/respaldar.sh
+!scripts/vigilar.sh

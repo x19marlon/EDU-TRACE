@@ -1,0 +1,92 @@
+# sandbox: compila y corre el codigo de los estudiantes con bubblewrap
+# lo minimo que necesita bwrap, probado en la fase 5:
+#   - el perfil seccomp de deploy/docker/seccomp-sandbox.json copiado en el nodo en
+#     /var/lib/kubelet/seccomp/edutrace/sandbox.json (si falta, el pod no arranca)
+#   - /proc sin mascara, que Kubernetes solo permite con user namespaces (hostUsers: false)
+#   - /tmp en memoria y con permiso de ejecucion para el binario compilado
+# sin privilegios, sin capacidades, sin token de Kubernetes y sin red (ver red.yaml)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox
+  labels: { app: sandbox }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: sandbox }
+  template:
+    metadata:
+      labels: { app: sandbox }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false # el codigo del estudiante no ve variables con direcciones de otros servicios
+      hostUsers: false # root del contenedor no es root del nodo
+      terminationGracePeriodSeconds: 45 # 5 s de pausa + 30 s para terminar compilaciones
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: Localhost
+          localhostProfile: edutrace/sandbox.json
+      containers:
+        - name: sandbox
+          image: edutrace-sandbox
+          ports:
+            - { name: http, containerPort: 8090 }
+          env:
+            - name: SANDBOX_TOKEN
+              valueFrom: { secretKeyRef: { name: edutrace-tokens, key: SANDBOX_TOKEN } }
+            - name: MAX_SANDBOXES
+              valueFrom: { configMapKeyRef: { name: edutrace-config, key: MAX_SANDBOXES } }
+          startupProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          # g++ usa hasta ~300 MB por compilacion, 2 a la vez
+          resources:
+            requests: { cpu: 200m, memory: 256Mi }
+            limits: { cpu: "2", memory: 1536Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+            procMount: Unmasked
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 512Mi } # tmpfs sin noexec
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox
+spec:
+  selector: { app: sandbox }
+  ports:
+    - { name: http, port: 8090, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sandbox
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: sandbox }

@@ -1,0 +1,87 @@
+# avisos: base propia y correo; recibe los eventos del outbox del core
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: avisos
+  labels: { app: avisos }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: avisos }
+  template:
+    metadata:
+      labels: { app: avisos }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30 # 5 s de pausa + 10 s para terminar
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: avisos
+          image: edutrace-avisos
+          ports:
+            - { name: http, containerPort: 8092 }
+          envFrom:
+            - configMapRef: { name: edutrace-config }
+            - secretRef: { name: edutrace-smtp, optional: true } # sin correo si no existe
+          env:
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: avisos-db, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: avisos-db, key: password } }
+            - name: AVISOS_DATABASE_URL
+              value: postgres://$(DB_USER):$(DB_PASSWORD)@edutrace-db-rw:5432/avisos?sslmode=verify-full&sslrootcert=/etc/edutrace-db/ca.crt
+            - name: AVISOS_TOKEN
+              valueFrom: { secretKeyRef: { name: edutrace-tokens, key: AVISOS_TOKEN } }
+          startupProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: db-ca, mountPath: /etc/edutrace-db, readOnly: true }
+      volumes:
+        - name: db-ca
+          secret:
+            secretName: edutrace-db-ca
+            items: [{ key: ca.crt, path: ca.crt }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: avisos
+spec:
+  selector: { app: avisos }
+  ports:
+    - { name: http, port: 8092, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: avisos
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: avisos }

@@ -4,6 +4,7 @@ import (
 	"github.com/marlon/edu-trace/internal/pgdb/pgtest"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -29,23 +30,42 @@ func TestSecurityHeaders(t *testing.T) {
 func TestProxyMiddleware(t *testing.T) {
 	var seen string
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen = clientIP(r) })
+	local, err := ParseTrustedProxies("") // por defecto solo el proxy de la misma maquina
+	if err != nil {
+		t.Fatal(err)
+	}
+	pods, err := ParseTrustedProxies("10.42.0.0/16, 127.0.0.1/32") // la red de pods de Kubernetes
+	if err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
-		trust bool
+		trusted []netip.Prefix
 		remote, fwd, want string
 	}{
-		{true, "127.0.0.1:5000", "6.6.6.6, 200.1.2.3", "200.1.2.3"},
-		{true, "[::1]:5000", "200.1.2.3", "200.1.2.3"},
-		{true, "10.0.0.9:5000", "200.1.2.3", "10.0.0.9"},
-		{true, "127.0.0.1:5000", "basura", "127.0.0.1"},
-		{false, "127.0.0.1:5000", "200.1.2.3", "127.0.0.1"},
+		{local, "127.0.0.1:5000", "6.6.6.6, 200.1.2.3", "200.1.2.3"},
+		{local, "[::1]:5000", "200.1.2.3", "200.1.2.3"},
+		{local, "10.0.0.9:5000", "200.1.2.3", "10.0.0.9"},
+		{local, "127.0.0.1:5000", "basura", "127.0.0.1"},
+		{nil, "127.0.0.1:5000", "200.1.2.3", "127.0.0.1"},
+		{pods, "10.42.3.7:5000", "6.6.6.6, 200.1.2.3", "200.1.2.3"}, // Traefik en otro pod
+		{pods, "10.43.0.1:5000", "200.1.2.3", "10.43.0.1"}, // fuera de la red de confianza
+		{pods, "[::1]:5000", "200.1.2.3", "::1"}, // ::1 no esta en la lista
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.RemoteAddr = c.remote
 		r.Header.Set("X-Forwarded-For", c.fwd)
-		proxyMiddleware(next, c.trust).ServeHTTP(httptest.NewRecorder(), r)
+		proxyMiddleware(next, c.trusted).ServeHTTP(httptest.NewRecorder(), r)
 		if seen != c.want {
 			t.Errorf("%+v: IP %q", c, seen)
+		}
+	}
+}
+
+func TestParseTrustedProxies(t *testing.T) {
+	for _, bad := range []string{"basura", "10.42.0.0/99", "10.42.0.0/16,,"} {
+		if _, err := ParseTrustedProxies(bad); err == nil {
+			t.Errorf("%q deberia dar error", bad)
 		}
 	}
 }

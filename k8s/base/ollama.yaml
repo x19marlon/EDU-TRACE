@@ -1,0 +1,92 @@
+# ollama: modelo de lenguaje para la ia, con el modelo guardado en un volumen
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  labels: { app: ollama }
+spec:
+  replicas: 1 # un modelo en RAM ya ocupa ~3 GB
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate # el volumen es de un solo pod a la vez
+  selector:
+    matchLabels: { app: ollama }
+  template:
+    metadata:
+      labels: { app: ollama }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+        fsGroup: 0
+      initContainers:
+        # descarga el modelo la primera vez (luego queda en el volumen); necesita internet
+        - name: modelo
+          image: ollama/ollama:0.40.25
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              ollama serve & pid=$!
+              until ollama list >/dev/null 2>&1; do sleep 1; done
+              ollama pull "$OLLAMA_MODEL"
+              kill $pid
+          env:
+            - name: OLLAMA_MODEL
+              valueFrom: { configMapKeyRef: { name: edutrace-config, key: OLLAMA_MODEL } }
+          volumeMounts:
+            - { name: modelos, mountPath: /root/.ollama }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.25
+          ports:
+            - { name: http, containerPort: 11434 }
+          env:
+            - { name: OLLAMA_KEEP_ALIVE, value: "30m" }
+            - { name: OLLAMA_NUM_PARALLEL, value: "2" }
+          startupProbe:
+            httpGet: { path: /api/version, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /api/version, port: http }
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /api/version, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 500m, memory: 3Gi }
+            limits: { memory: 4Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: modelos, mountPath: /root/.ollama }
+      volumes:
+        - name: modelos
+          persistentVolumeClaim: { claimName: ollama-modelos }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ollama-modelos
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 8Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+spec:
+  selector: { app: ollama }
+  ports:
+    - { name: http, port: 11434, targetPort: http }

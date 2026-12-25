@@ -1,0 +1,19 @@
+# entrada publica, como el Caddyfile: /api al core y el resto a la web
+# /livez y /readyz no quedan expuestos; el overlay pone el dominio, la clase y el TLS
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: edutrace
+spec:
+  rules:
+    - host: edutrace.example
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service: { name: server, port: { name: http } }
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: web, port: { name: http } }

@@ -13,6 +13,7 @@ RESPALDOS="${BACKUP_DIR:-respaldos}"
 HORAS_RESPALDO="${VIGILAR_HORAS_RESPALDO:-26}"
 ESTADO="${STATE_DIRECTORY:-${TMPDIR:-/tmp}}/edutrace-vigilar.estado"
 REPETIR="${VIGILAR_REPETIR_HORAS:-6}"
+EQUIPO="${VIGILAR_NOMBRE:-$(hostname)}" # nombre en las alertas; en Kubernetes el pod cambia cada vez
 
 problemas=()
 salud="$(curl -fsS -m 10 "$API/api/health" 2>/dev/null)" || salud=""
@@ -57,13 +58,13 @@ anterior="$(cat "$ESTADO" 2>/dev/null || true)"
 if [ ${#problemas[@]} -eq 0 ]; then
   [ -n "${LATIDO_URL:-}" ] && curl -fsS -m 10 -o /dev/null "$LATIDO_URL"
   if [ -n "$anterior" ]; then
-    avisar "✓ EduTrace ($(hostname)) volvió a la normalidad."
+    avisar "✓ EduTrace ($EQUIPO) volvió a la normalidad."
   fi
   rm -f "$ESTADO"
   exit 0
 fi
 
-mensaje="✗ EduTrace ($(hostname)) tiene problemas:"
+mensaje="✗ EduTrace ($EQUIPO) tiene problemas:"
 for p in "${problemas[@]}"; do
   mensaje+=$'\n'"- $p"
 done

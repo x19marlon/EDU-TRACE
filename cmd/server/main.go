@@ -39,6 +39,10 @@ const shutdownGrace = 25 * time.Second
 // punto de entrada del backend, arma todas las piezas y levanta el servidor HTTP
 func main() {
 	cfg := config.Load() // lee la configuracion desde las variables de entorno
+	if _, err := handler.ParseTrustedProxies(cfg.TrustedProxies); cfg.TrustProxy && err != nil { // una red mal escrita no arranca
+		slog.Error("configuracion invalida", "error", err)
+		os.Exit(1)
+	}
 
 	// compilador local o servicio sandbox aparte
 	var runner handler.Runner // quien compila y corre el codigo de los estudiantes

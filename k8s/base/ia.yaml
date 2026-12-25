@@ -1,0 +1,64 @@
+# ia: recibe datos anonimizados del core y responde con Ollama; no tiene base
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ia
+  labels: { app: ia }
+spec:
+  replicas: 1 # el cuello de botella es Ollama, no este servicio
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: ia }
+  template:
+    metadata:
+      labels: { app: ia }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: ia
+          image: edutrace-ia
+          ports:
+            - { name: http, containerPort: 8091 }
+          envFrom:
+            - configMapRef: { name: edutrace-config }
+          env:
+            - name: IA_TOKEN
+              valueFrom: { secretKeyRef: { name: edutrace-tokens, key: IA_TOKEN } }
+          startupProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ia
+spec:
+  selector: { app: ia }
+  ports:
+    - { name: http, port: 8091, targetPort: http }

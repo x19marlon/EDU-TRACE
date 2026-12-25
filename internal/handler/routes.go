@@ -3,6 +3,7 @@ package handler
 import (
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 	"github.com/marlon/edu-trace/internal/auth"
@@ -165,7 +166,15 @@ func NewRouter(cfg *config.Config, comp Runner, ollama Assistant, store *auth.St
 	handler = corsMiddleware(handler, cfg.AllowedOrigins) // permite solo el frontend
 	handler = securityHeaders(handler, cfg.CookieSecure) // encabezados de seguridad
 	handler = loggingMiddleware(handler) // registra cada peticion
-	handler = proxyMiddleware(handler, cfg.TrustProxy) // primero corrige la IP si hay proxy
+	var trusted []netip.Prefix // redes del proxy, vacio si no hay proxy
+	if cfg.TrustProxy {
+		if nets, err := ParseTrustedProxies(cfg.TrustedProxies); err != nil { // main ya lo revisa al arrancar
+			slog.Error("TRUSTED_PROXIES invalido, no se confia en ningun proxy", "error", err)
+		} else {
+			trusted = nets
+		}
+	}
+	handler = proxyMiddleware(handler, trusted) // primero corrige la IP si hay proxy
 
 	return handler
 }

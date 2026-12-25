@@ -1,0 +1,102 @@
+# core: API, sesiones, cola de la IA y outbox
+# las migraciones las aplica cada pod al arrancar, con un candado de PostgreSQL para que no se pisen
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+  labels: { app: server }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } # de a uno, sin bajar de 2 listos
+  selector:
+    matchLabels: { app: server }
+  template:
+    metadata:
+      labels: { app: server }
+    spec:
+      automountServiceAccountToken: false # no habla con la API de Kubernetes
+      terminationGracePeriodSeconds: 45 # 5 s de pausa + 25 s para terminar peticiones + la cola
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: server
+          image: edutrace-server
+          ports:
+            - { name: http, containerPort: 8080 }
+          envFrom:
+            - configMapRef: { name: edutrace-config }
+          env:
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: edutrace-db, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: edutrace-db, key: password } }
+            # TLS verificado con la CA que crea el operador
+            - name: DATABASE_URL
+              value: postgres://$(DB_USER):$(DB_PASSWORD)@edutrace-db-rw:5432/edutrace?sslmode=verify-full&sslrootcert=/etc/edutrace-db/ca.crt
+            - name: SANDBOX_TOKEN
+              valueFrom: { secretKeyRef: { name: edutrace-tokens, key: SANDBOX_TOKEN } }
+            - name: IA_TOKEN
+              valueFrom: { secretKeyRef: { name: edutrace-tokens, key: IA_TOKEN } }
+            - name: AVISOS_TOKEN
+              valueFrom: { secretKeyRef: { name: edutrace-tokens, key: AVISOS_TOKEN } }
+            - name: TEACHER_CODE
+              valueFrom: { secretKeyRef: { name: edutrace-tokens, key: TEACHER_CODE } }
+          # arranque: hasta 5 minutos por si una migracion tarda
+          startupProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          # vivo: no revisa la base, asi una caida de PostgreSQL no reinicia los pods
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # listo: con la base respondiendo y sin estar apagandose
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          # pausa antes de SIGTERM para que el balanceo lo saque y no corte visitas
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp } # DATA_DIR de la imagen
+            - { name: db-ca, mountPath: /etc/edutrace-db, readOnly: true }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
+        - name: db-ca
+          secret:
+            secretName: edutrace-db-ca # lo crea CloudNativePG
+            items: [{ key: ca.crt, path: ca.crt }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: server
+spec:
+  selector: { app: server }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+# nunca menos de un pod al vaciar el nodo
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: server
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: server }

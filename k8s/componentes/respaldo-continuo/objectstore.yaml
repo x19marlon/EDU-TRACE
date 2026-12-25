@@ -1,0 +1,32 @@
+# destino S3 compatible de Oracle Object Storage (20 GB gratis)
+# el bucket y el namespace de Object Storage se ponen en la fase 8
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: edutrace-objectstore
+spec:
+  retentionPolicy: 14d
+  configuration:
+    destinationPath: s3://edutrace-wal/
+    endpointURL: https://CAMBIAR.compat.objectstorage.sa-bogota-1.oraclecloud.com
+    s3Credentials:
+      accessKeyId: { name: edutrace-objectstore, key: ACCESS_KEY_ID }
+      secretAccessKey: { name: edutrace-objectstore, key: ACCESS_SECRET_KEY }
+      region: { name: edutrace-objectstore, key: REGION }
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+# copia base diaria; los WAL se suben continuamente
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: edutrace-db-diario
+spec:
+  schedule: "0 15 3 * * *" # 03:15 (con segundos, formato de CloudNativePG)
+  backupOwnerReference: self
+  cluster: { name: edutrace-db }
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

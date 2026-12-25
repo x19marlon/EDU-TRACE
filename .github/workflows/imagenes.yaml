@@ -1,6 +1,6 @@
 name: Imágenes
 
-# Construye las cinco imagenes para amd64 (PC) y arm64 (Oracle Ampere)
+# Construye las seis imagenes para amd64 (PC) y arm64 (Oracle Ampere)
 # En main se publican en ghcr.io solo si el CI paso; en un pull request solo se prueba que construyan
 on:
   workflow_run:
@@ -11,6 +11,8 @@ on:
     paths:
       - Dockerfile
       - .dockerignore
+      - scripts/respaldar.sh
+      - scripts/vigilar.sh
       - web/Dockerfile
       - web/.dockerignore
       - web/next.config.mjs
@@ -41,6 +43,7 @@ jobs:
           - { imagen: ia, contexto: ., objetivo: ia }
           - { imagen: avisos, contexto: ., objetivo: avisos }
           - { imagen: sandbox, contexto: ., objetivo: sandbox }
+          - { imagen: operacion, contexto: ., objetivo: operacion }
           - { imagen: web, contexto: web, objetivo: web }
     env:
       PUBLICAR: ${{ github.event_name != 'pull_request' }}

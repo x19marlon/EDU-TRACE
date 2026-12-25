@@ -29,7 +29,8 @@ type Config struct {
 	OllamaThink string // "auto" (según el modelo), "true" o "false": razonamiento antes de responder
 	OllamaKeepAlive string // cuánto tiempo mantiene Ollama el modelo cargado en la GPU
 	AllowedOrigins string // origenes del frontend permitidos por CORS
-	TrustProxy bool // confiar en la IP que manda Caddy
+	TrustProxy bool // confiar en la IP que manda el proxy (Caddy o Traefik)
+	TrustedProxies string // redes del proxy separadas por coma, vacio es solo la maquina local
 	AIRequestsPerHour int // pedidos a la IA por estudiante y por hora
 	RetentionDays int // dias que se guardan los datos de un periodo cerrado
 	PublicURL string // direccion publica para los enlaces de los correos
@@ -78,6 +79,7 @@ func Load() *Config {
 		OllamaKeepAlive: envOrDefault("OLLAMA_KEEP_ALIVE", "30m"),
 		AllowedOrigins: envOrDefault("ALLOWED_ORIGINS", "http://localhost:3000"),
 		TrustProxy: os.Getenv("TRUST_PROXY") == "true",
+		TrustedProxies: envTrim("TRUSTED_PROXIES"),
 		AIRequestsPerHour: intOrDefault("AI_REQUESTS_PER_HOUR", 20),
 		RetentionDays: intOrDefault("RETENTION_DAYS", 180), // 6 meses de conservacion
 		PublicURL: strings.TrimRight(envOrDefault("PUBLIC_URL", firstOrigin(os.Getenv("ALLOWED_ORIGINS"))), "/"), // sin barra final, si falta usa el primer origen permitido

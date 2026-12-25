@@ -1,0 +1,17 @@
+# respaldo continuo de PostgreSQL (WAL y copias base) a Oracle Object Storage
+# capa extra sobre el pg_dump diario: permite volver a un minuto exacto
+# requiere el plugin barman-cloud de CloudNativePG y el Secret edutrace-objectstore
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - objectstore.yaml
+patches:
+  - target: { kind: Cluster, name: edutrace-db }
+    patch: |
+      - op: add
+        path: /spec/plugins
+        value:
+          - name: barman-cloud.cloudnative-pg.io
+            isWALArchiver: true
+            parameters:
+              barmanObjectName: edutrace-objectstore

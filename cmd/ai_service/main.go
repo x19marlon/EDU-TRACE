@@ -11,6 +11,7 @@ import (
 	"time"
 	"github.com/marlon/edu-trace/internal/ai"
 	"github.com/marlon/edu-trace/internal/config"
+	"github.com/marlon/edu-trace/internal/probe"
 	"github.com/marlon/edu-trace/internal/ai_service"
 )
 
@@ -35,9 +36,10 @@ func main() {
 	}
 	cancel()
 
+	probes := probe.New(func(context.Context) error { return nil }) // listo aunque Ollama no responda: /health con clave lo informa al core
 	srv := &http.Server{
 		Addr: net.JoinHostPort(cfg.IAHost, cfg.IAPort), // solo la red local
-		Handler: aiservice.NewHandler(client, cfg.IAToken), // rutas con la clave
+		Handler: probes.Wrap(aiservice.NewHandler(client, cfg.IAToken)), // sondas sin clave, el resto con la clave
 		ReadTimeout: 15 * time.Second, // tiempo maximo para leer la peticion
 		WriteTimeout: time.Duration(cfg.OllamaTimeout)*time.Second + time.Minute, // la respuesta mas larga de Ollama mas un margen
 		IdleTimeout: 60 * time.Second, // conexiones sin uso
@@ -46,6 +48,7 @@ func main() {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM) // ctrl+c y systemd
 		<-sig
+		probes.Drain() // /readyz da 503 mientras termina
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // deja terminar las respuestas en curso
 		defer cancel()
 		srv.Shutdown(ctx)

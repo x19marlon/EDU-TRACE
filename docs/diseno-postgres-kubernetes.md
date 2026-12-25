@@ -261,23 +261,69 @@ Migración `00002_estado_compartido.sql` del core: tablas `rate_hits` e `infligh
 
 ### Fase 6 — Manifiestos de Kubernetes
 
-- Kustomize: `k8s/base`, `k8s/local` (minikube) y `k8s/produccion` (k3s en Oracle).
-- PostgreSQL con el operador CloudNativePG: 1 instancia (puede crecer a 3), respaldos
-  continuos a Oracle Object Storage (S3, 20 GB gratis).
-- Réplicas: backend 2, web 2, sandbox 2, avisos 2, ia 1–2, ollama 1. Actualización de a una,
-  PodDisruptionBudget y requests y limits de CPU y RAM.
-- Job de migraciones antes de cada versión del core y de avisos.
-- NetworkPolicy: todo prohibido por defecto. El sandbox no tiene red; la ia solo llega a
-  ollama; solo el core llega a la base `edutrace` y solo avisos a `avisos`.
-- Ingress: Traefik (incluido en k3s) más cert-manager con Let's Encrypt. Los encabezados
-  de seguridad del Caddyfile actual pasan a un middleware de Traefik.
-- Los Secrets se crean desde archivos locales que nunca se suben al repo. Un CronJob
-  reemplaza a `vigilar.sh`.
+- **Kustomize** en `k8s/`:
+  - `base`: todo lo común, con nombres de imagen cortos (`edutrace-server`, …);
+  - `local`: minikube. Imágenes `:dev` del PC, `http://edutrace.localhost` con ingress-nginx,
+    y Ollama fuera del clúster (en el PC, con la GPU, por `host.minikube.internal`);
+  - `produccion`: k3s en Oracle. Imágenes de `ghcr.io`, `https://edutrace.ivanlastra.dev`
+    con Traefik y Let's Encrypt, y el respaldo continuo;
+  - `componentes/respaldo-continuo`: WAL y copias base a Object Storage con el plugin
+    barman-cloud. Se puede quitar sin tocar el resto.
+- **PostgreSQL con CloudNativePG 1.31**: un `Cluster` `edutrace-db` de 1 instancia con la
+  imagen `postgresql:17.12-minimal-trixie`, la misma versión que el PC.
+  - `managed.roles` crea el usuario `avisos`, y los `Database` crean las bases `avisos` y
+    `edutrace_simulacro`.
+  - `pg_hba` impide que un usuario entre a la base del otro; equivale al `REVOKE CONNECT`
+    de `deploy/postgres/init.sh`.
+  - Las conexiones usan TLS con `sslmode=verify-full` contra la CA que crea el operador
+    (`edutrace-db-ca`).
+- **Migraciones**: no hay un Job aparte. Cada pod aplica las migraciones al arrancar con el
+  candado de goose (fase 2), así que con 2 réplicas solo una las corre y la otra espera.
+  Un Job separaría el paso, pero añade orden entre recursos sin ganar seguridad.
+- **Réplicas**: server 2, web 2, sandbox 2, avisos 2, ia 1, ollama 1. Todos tienen:
+  - actualización de a uno (`maxUnavailable: 0`) y PodDisruptionBudget;
+  - requests y limits;
+  - `/livez` y `/readyz`, más un `preStop` de 5 s para que el Service deje de mandar
+    tráfico antes del SIGTERM;
+  - usuario sin privilegios, raíz de solo lectura y sin token de la API de Kubernetes.
+- **Sandbox**: `hostUsers: false` (namespace de usuario propio) con `procMount: Unmasked`, que
+  es lo mismo que pedía Docker. Necesita Kubernetes 1.33 o más y un runtime que lo soporte;
+  se prueba en la fase 7. El namespace exige el nivel de seguridad `baseline` y avisa en
+  `restricted`.
+- **NetworkPolicy**: todo prohibido por defecto, más el DNS para todos menos el sandbox.
+  - El sandbox no tiene ninguna salida.
+  - La ia solo llega a Ollama.
+  - Solo el core, avisos y operación llegan a PostgreSQL.
+  - Avisos sale a internet solo por SMTP, y Ollama solo por 443 para bajar el modelo.
+  - Solo el controlador de ingress llega al core y a la web.
+- **Entrada**: `/api` al core y el resto a la web, igual que el Caddyfile. En producción:
+  - Traefik con cert-manager y un `ClusterIssuer` de Let's Encrypt;
+  - los encabezados de seguridad del Caddyfile pasan al `Middleware` `seguridad`.
+- **IP real de los clientes**: el proxy ahora es otro pod, así que el core acepta
+  `X-Forwarded-For` desde las redes de `TRUSTED_PROXIES` (la red de pods). Antes solo lo
+  aceptaba desde la misma máquina. Sin la variable, el comportamiento es el de antes.
+- **Sondas**: el sandbox y la ia ganan `/livez` y `/readyz` sin clave, como el core y avisos.
+- **CronJobs** con la imagen nueva `edutrace-operacion` (Alpine con `pg_dump` 17, rclone y
+  los scripts):
+  - `respaldo`, diario a las 02:30: respaldo, simulacro en `edutrace_simulacro` y subida
+    con rclone si hay `RESPALDO_RCLONE`;
+  - `vigilar`, cada 5 minutos: reemplaza a `vigilar.sh` con systemd y comparte el volumen
+    de respaldos para revisar su edad.
+- **Secrets**: `k8s/secretos.sh` los crea desde `~/.config/edutrace/k8s-secretos.env`, un
+  archivo que nunca entra al repo. La primera vez genera claves aleatorias y nunca las
+  imprime.
+- Validado con `kubeconform -strict` contra Kubernetes 1.34 y los CRD reales de
+  CloudNativePG, barman-cloud, cert-manager y Traefik: 36 objetos en local y 40 en
+  producción. Los CronJobs de respaldo y vigilancia se probaron con la imagen real contra
+  PostgreSQL. Falta levantarlo en un clúster, que es la fase 7.
 
 ### Fase 7 — Pruebas en minikube
 
 - Clúster de unos 8 GB y 4 CPU con Calico (para que se respeten las NetworkPolicy). En local,
   Ollama queda fuera del clúster y usa la GPU.
+- Antes: CloudNativePG, el addon ingress, `k8s/secretos.sh`, y las imágenes `:dev` (más
+  `edutrace-web:local`, construida con `NEXT_PUBLIC_API_URL=http://edutrace.localhost`)
+  cargadas con `minikube image load`.
 - Pruebas que se deben pasar:
   1. Matar un pod del backend no corta el servicio.
   2. Una actualización con visitas continuas no produce ningún error.
