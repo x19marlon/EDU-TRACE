@@ -414,7 +414,7 @@ func (s *Store) AddReviewTime(teacherID, submissionID string, ms int64) (int64, 
 		return 0, err
 	}
 	_, err := s.db.Exec(`INSERT INTO reviews (submission_id, teacher_id, status, updated_at, review_ms) VALUES (?, ?, 'draft', ?, ?)
-		ON CONFLICT(submission_id) DO UPDATE SET review_ms = review_ms + excluded.review_ms`,
+		ON CONFLICT(submission_id) DO UPDATE SET review_ms = reviews.review_ms + excluded.review_ms`,
 		submissionID, teacherID, fmtTime(time.Now()), ms) // crea la revision si no existe o suma el tiempo
 	return ms, err
 }

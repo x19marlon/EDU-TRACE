@@ -1,0 +1,9 @@
+# todo EduTrace vive en su propio namespace
+# baseline se exige; restricted solo avisa, porque el sandbox necesita /proc sin mascara para bubblewrap
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: edutrace
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

@@ -4,16 +4,16 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite" // driver SQLite en Go puro (sin CGO)
+	"github.com/marlon/edu-trace/internal/pgdb"
+	"context"
 )
 
 // Role identifica el tipo de cuenta.
@@ -58,72 +58,60 @@ type User struct {
 	ConsentVersion string `json:"-"` // version de la politica que acepto
 }
 
-//go:embed schema.sql
-var schemaSQL string // esquema de la base embebido en el binario
+//go:embed migrations/*.sql
+var migrations embed.FS // migraciones de la base embebidas en el binario
 
-// Store guarda los datos en SQLite (dir/edutrace.db). Los adjuntos de los talleres
+// Store guarda los datos en PostgreSQL. Los adjuntos de los talleres
 // siguen en disco, en dir/assignments/.
 type Store struct {
-	db *sql.DB // conexion a SQLite
 	dir string // carpeta de datos
 	ttl time.Duration // duracion de las sesiones
 	retention time.Duration // tiempo que se guardan los datos de periodos cerrados
+	db *pgdb.DB // conexion a PostgreSQL
 }
 
-// OpenStore abre (o crea) la base en dir/edutrace.db. Si encuentra un edutrace.json
-// del formato anterior, lo importa una sola vez.
-func OpenStore(dir string, ttl time.Duration) (*Store, error) {
+
+// OpenStore conecta con la base del dsn y crea las tablas que falten. dir guarda los adjuntos.
+func OpenStore(dsn, dir string, ttl time.Duration) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil { // crea la carpeta de datos solo para el dueño
 		return nil, fmt.Errorf("crear directorio de datos: %w", err)
 	}
-	// foreign_keys: SQLite no valida las referencias si no se activa en cada conexión.
-	// WAL + busy_timeout: lecturas concurrentes y esperas en vez de "database is locked".
-	// _txlock=immediate: cada transacción toma el bloqueo de escritura al empezar, así
-	// dos escrituras simultáneas esperan su turno en lugar de fallar a mitad de camino.
-	dsn := "file:" + filepath.Join(dir, "edutrace.db") +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate"
-	db, err := sql.Open("sqlite", dsn) // abre la base
+	db, err := pgdb.Open(dsn) // conecta y revisa que la base responda
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schemaSQL); err != nil { // crea las tablas que falten
+	if _, err := db.Migrate(context.Background(), migrations, "migrations"); err!= nil { // deja la base en ultima
 		db.Close()
-		return nil, fmt.Errorf("crear esquema: %w", err)
+		return nil, err
 	}
-	s := &Store{db: db, dir: dir, ttl: ttl, retention: DefaultRetention} // almacen listo
-	if err := s.upgradeSchema(); err != nil { // agrega columnas nuevas a bases viejas
+	s := &Store{db: db, dir: dir, ttl: ttl, retention: DefaultRetention}
+	if err := s.importAttachmentFiles(); err != nil { // adjuntos que quedaron en disco
 		db.Close()
-		return nil, fmt.Errorf("actualizar esquema: %w", err)
+		return nil, fmt.Errorf("pasar adjuntos a la base: %w", err)
 	}
-	if err := s.importLegacyJSON(); err != nil { // importa el formato json anterior si existe
-		db.Close()
-		return nil, fmt.Errorf("migrar edutrace.json: %w", err)
-	}
-	return s, nil
+	return s, nil // almacen listo
 }
 
 // Close cierra la base de datos.
 func (s *Store) Close() error { return s.db.Close() }
 
 // revisa que la base responda, lo usa /api/health
-func (s *Store) Ping() error {
+func (s *Store) Ping() error { return s.PingContext(context.Background()) }
+
+// igual que Ping pero con plazo, lo usa /readyz
+func (s *Store) PingContext(ctx context.Context) error {
 	var one int
-	return s.db.QueryRow(`SELECT 1`).Scan(&one) // consulta minima
+	return s.db.QueryRowContext(ctx, `SELECT 1`).Scan(&one) // consulta minima
 }
 
-// ---------- Ayudas para SQL ----------
 
-// Ancho fijo: así el orden alfabético del TEXT coincide con el cronológico
-// (RFC3339Nano recorta ceros y desordenaría ORDER BY created_at).
-const timeLayout = "2006-01-02T15:04:05.000000000Z"
+// fecha que se guarda en una columna TIMESTAMPTZ, en UTC y con la precision de PostgreSQL (microsegundos)
+func fmtTime(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
-// convierte una fecha en el texto que se guarda en la base
-func fmtTime(t time.Time) string { return t.UTC().Format(timeLayout) } // fecha a texto en UTC
-
-// convierte el texto de la base en fecha
+// convierte el texto que entrega database/sql al leer un TIMESTAMPTZ en fecha
 func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s) // si el texto esta mal queda en cero
-	return t
+	t, _ := time.Parse(time.RFC3339Nano, s) // si el texto esta mal queda en cero
+	return t.UTC()
 }
 
 // fmtTimePtr devuelve NULL para una fecha ausente o en cero.
@@ -162,7 +150,7 @@ func floatArg(f *float64) any {
 
 // indica si el error es por un valor repetido en una columna UNIQUE
 func isUnique(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+	return pgdb.IsUnique(err)
 }
 
 // scanner lo cumplen *sql.Row y *sql.Rows.
@@ -170,7 +158,7 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-// querier lo cumplen *sql.DB y *sql.Tx: así una consulta sirve dentro y fuera de una transacción.
+// querier lo cumplen *pgdb.DB y *pgdb.Tx: así una consulta sirve dentro y fuera de una transacción.
 type querier interface {
 	QueryRow(query string, args ...any) *sql.Row
 	Query(query string, args ...any) (*sql.Rows, error)
@@ -197,7 +185,7 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ---------- Usuarios y sesiones ----------
+
 
 const userCols = `u.id, u.name, u.email, u.role, u.password_hash, u.created_at, u.compiles, u.feedbacks, u.last_active_at, u.recovery_hash, u.consent_at, u.consent_version` // columnas de un usuario en el orden que lee scanUser
 
@@ -313,4 +301,11 @@ func (s *Store) RecordCompile(userID string) {
 func (s *Store) RecordFeedback(userID string) {
 	_, _ = s.db.Exec(`UPDATE users SET feedbacks = feedbacks + 1, last_active_at = ? WHERE id = ?`, // suma una retroalimentacion
 		fmtTime(time.Now()), userID)
+}
+
+// corre fn en una sola replica a la vez; si otra ya la esta corriendo no hace nada
+func (s *Store) Exclusive(ctx context.Context, name string, fn func()) {
+	if _, err := s.db.Exclusive(ctx, name, fn); err != nil {
+		slog.Error("candado de tarea", "tarea", name, "error", err)
+	}
 }

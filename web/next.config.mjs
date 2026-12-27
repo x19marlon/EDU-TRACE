@@ -18,6 +18,7 @@ const csp = (dev) => [
 /** @type {(phase: string) => import('next').NextConfig} */
 const nextConfig = (phase) => ({
   distDir: phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next",
+  output: "standalone", // servidor minimo con solo las dependencias usadas, para la imagen de Docker
   poweredByHeader: false,
   async headers() {
     return [

@@ -30,7 +30,7 @@ func NewAuthHandler(store *auth.Store, cfg *config.Config, notices Notices) *Aut
 	return &AuthHandler{
 		store: store,
 		cfg: cfg,
-		limiter: auth.NewLoginLimiter(10, 15*time.Minute),
+		limiter: store.NewLimiter("login", 10, 15*time.Minute), // compartido entre replicas
 		notices: notices,
 	}
 }

@@ -1,0 +1,18 @@
+# Base comun de EduTrace en Kubernetes: la usan k8s/local (minikube) y k8s/produccion (k3s en Oracle)
+# Los Secrets no estan aqui: los crea k8s/secretos.sh desde un archivo local que nunca se sube
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: edutrace
+resources:
+  - namespace.yaml
+  - config.yaml
+  - postgres.yaml
+  - server.yaml
+  - web.yaml
+  - sandbox.yaml
+  - ia.yaml
+  - avisos.yaml
+  - ollama.yaml
+  - ingress.yaml
+  - operacion.yaml
+  - red.yaml

@@ -137,28 +137,28 @@ func TestDraftQueueJobs(t *testing.T) {
 		t.Fatalf("solo las entregas oficiales entran a la cola: %+v", states)
 	}
 
-	job, err := s.ClaimJob(time.Minute)
+	job, err := s.ClaimJob(time.Minute, time.Hour)
 	mustNoErr(t, err)
 	if job == nil || job.SubmissionID != first.ID || job.TeacherID != f.prof.ID || job.Attempts != 1 {
 		t.Fatalf("primer trabajo: %+v", job)
 	}
 	s.FinishJob(job.SubmissionID, JobFailed, "Ollama no responde", false)
-	job, err = s.ClaimJob(time.Minute)
+	job, err = s.ClaimJob(time.Minute, time.Hour)
 	mustNoErr(t, err)
 	if job.SubmissionID != second.ID {
 		t.Fatalf("un trabajo fallido no se reintenta antes de tiempo: %+v", job)
 	}
 	s.FinishJob(job.SubmissionID, JobDone, "", false)
-	if job, _ := s.ClaimJob(time.Minute); job != nil {
+	if job, _ := s.ClaimJob(time.Minute, time.Hour); job != nil {
 		t.Fatalf("no quedan trabajos: %+v", job)
 	}
-	job, err = s.ClaimJob(-time.Second)
+	job, err = s.ClaimJob(-time.Second, time.Hour)
 	mustNoErr(t, err)
 	if job == nil || job.SubmissionID != first.ID || job.Attempts != 2 {
 		t.Fatalf("reintento: %+v", job)
 	}
 	s.FinishJob(job.SubmissionID, JobFailed, "tu código es demasiado largo", true)
-	if job, _ := s.ClaimJob(-time.Second); job != nil {
+	if job, _ := s.ClaimJob(-time.Second, time.Hour); job != nil {
 		t.Fatalf("un error definitivo no se reintenta: %+v", job)
 	}
 	q, err := s.TeacherQueue(f.prof.ID)
@@ -186,7 +186,6 @@ func TestDraftQueueJobs(t *testing.T) {
 	if needed, _ := s.NeedsAIDraft(first.ID); needed {
 		t.Fatal("ya tiene propuesta: no debe generarse otra")
 	}
-	mustNoErr(t, s.ResetRunningJobs())
 	state, err := s.JobFor(f.prof.ID, second.ID)
 	mustNoErr(t, err)
 	if state == nil || state.Status != JobDone {
@@ -353,7 +352,7 @@ func TestGroupMetrics(t *testing.T) {
 	mustNoErr(t, err)
 	_, err = s.db.Exec(`UPDATE submissions SET created_at = ? WHERE id = ?`, fmtTime(time.Now().Add(-48*time.Hour)), slow.ID)
 	mustNoErr(t, err)
-	job, err := s.ClaimJob(time.Minute)
+	job, err := s.ClaimJob(time.Minute, time.Hour)
 	mustNoErr(t, err)
 	s.FinishJob(job.SubmissionID, JobDone, "", false)
 	yes, no := true, false

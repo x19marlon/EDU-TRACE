@@ -13,6 +13,7 @@ import (
 	"time"
 	"github.com/marlon/edu-trace/internal/compiler"
 	"github.com/marlon/edu-trace/internal/config"
+	"github.com/marlon/edu-trace/internal/probe"
 	"github.com/marlon/edu-trace/internal/sandbox"
 )
 
@@ -29,9 +30,10 @@ func main() {
 		os.Exit(1)
 	}
 
+	probes := probe.New(func(context.Context) error { return nil }) // sin base: listo mientras no se apague, bwrap ya se reviso al arrancar
 	srv := &http.Server{
 		Addr: net.JoinHostPort(cfg.SandboxHost, cfg.SandboxPort), // solo la red local
-		Handler: newMux(compiler.New(cfg), cfg.SandboxToken), // rutas con la clave
+		Handler: probes.Wrap(newMux(compiler.New(cfg), cfg.SandboxToken)), // sondas sin clave, el resto con la clave
 		ReadTimeout: 15 * time.Second, // tiempo maximo para leer la peticion
 		WriteTimeout: 5 * time.Minute, // espera de cupo mas compilacion mas casos
 	}
@@ -39,6 +41,7 @@ func main() {
 		sig := make(chan os.Signal, 1) // canal para recibir SIGINT y SIGTERM
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM) 
 		<-sig
+		probes.Drain() // /readyz da 503 mientras termina
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // deja terminar las compilaciones en curso
 		defer cancel()
 		srv.Shutdown(ctx)

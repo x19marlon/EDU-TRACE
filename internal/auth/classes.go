@@ -92,7 +92,7 @@ const (
 		(SELECT da.due_at FROM assignments da WHERE da.id = s.assignment_id),
 		(SELECT da.late_penalty FROM assignments da WHERE da.id = s.assignment_id),
 		(SELECT COUNT(*) FROM submission_tests st WHERE st.submission_id = s.id),
-		(SELECT COALESCE(SUM(st.passed), 0) FROM submission_tests st WHERE st.submission_id = s.id)`
+		(SELECT COUNT(*) FILTER (WHERE st.passed) FROM submission_tests st WHERE st.submission_id = s.id)`
 	contentCols = `s.code, s.stdin, s.compiler_output, s.program_output, s.ai_feedback, s.ai_feedback_informal` // columnas pesadas que solo se leen cuando hacen falta
 )
 
@@ -362,8 +362,8 @@ func (s *Store) fillGroup(g *GroupDetail) error {
 	}
 	g.Monitors = monitors // los asigna
 	rows, err := s.db.Query(`SELECT u.id, u.name, u.email, u.compiles, u.feedbacks, u.last_active_at,
-			COALESCE(SUM(s.kind = 'official'), 0), MAX(CASE WHEN s.kind = 'official' THEN s.created_at END),
-			COALESCE(SUM(s.kind = 'attempt'), 0),  MAX(CASE WHEN s.kind = 'attempt'  THEN s.created_at END)
+			COUNT(s.id) FILTER (WHERE s.kind = 'official'), MAX(CASE WHEN s.kind = 'official' THEN s.created_at END),
+			COUNT(s.id) FILTER (WHERE s.kind = 'attempt'),  MAX(CASE WHEN s.kind = 'attempt'  THEN s.created_at END)
 		FROM group_students gs
 		JOIN users u ON u.id = gs.student_id
 		LEFT JOIN submissions s ON s.group_id = gs.group_id AND s.student_id = gs.student_id

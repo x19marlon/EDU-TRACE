@@ -1,10 +1,7 @@
 package auth
 
 import (
-	"database/sql"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -63,8 +60,8 @@ func TestClassAdmin(t *testing.T) {
 	if len(up.Files) != 2 || up.Files[0].Name != "b.txt" || up.Files[1].Name != "c.txt" {
 		t.Fatalf("archivos: %+v", up.Files)
 	}
-	if _, err := os.Stat(filepath.Join(s.assignmentDir(a.ID), a.Files[0].ID)); !os.IsNotExist(err) {
-		t.Fatalf("el archivo quitado sigue en disco: %v", err)
+	if _, _, err := s.AssignmentFileData(prof, a.ID, a.Files[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("el archivo quitado sigue en la base: %v", err)
 	}
 	if _, err := s.UpdateAssignment(otro.ID, a.ID, "X", "Y", "", nil, AssignmentPolicy{AllowLate: true}, nil, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("otro profesor editó el taller: %v", err)
@@ -76,17 +73,15 @@ func TestClassAdmin(t *testing.T) {
 	if _, err := s.UpdateAssignment(prof.ID, a.ID, "T", "S", "", nil, AssignmentPolicy{AllowLate: true}, nil, many); !errors.Is(err, ErrTooManyFiles) {
 		t.Fatalf("más de 10 archivos: %v", err)
 	}
-	entries, _ := os.ReadDir(s.assignmentDir(a.ID))
-	if len(entries) != 2 {
-		t.Fatalf("quedaron archivos de un intento fallido: %d", len(entries))
+	var files int
+	mustNoErr(t, s.db.QueryRow(`SELECT COUNT(*) FROM assignment_files WHERE assignment_id = ?`, a.ID).Scan(&files))
+	if files != 2 {
+		t.Fatalf("quedaron archivos de un intento fallido: %d", files)
 	}
 
 	sub := &Submission{SubmissionMeta: SubmissionMeta{GroupID: g.ID, AssignmentID: a.ID, StudentID: ana.ID, Success: true}, Code: "int main(){}"}
 	mustNoErr(t, s.AddSubmission(sub))
 	mustNoErr(t, s.DeleteAssignment(prof.ID, a.ID))
-	if _, err := os.Stat(s.assignmentDir(a.ID)); !os.IsNotExist(err) {
-		t.Fatal("la carpeta del taller sigue en disco")
-	}
 	got, err := s.SubmissionForTeacher(prof.ID, sub.ID)
 	mustNoErr(t, err)
 	if got.AssignmentID != "" {
@@ -104,7 +99,7 @@ func TestClassAdmin(t *testing.T) {
 		t.Fatalf("sus entregas siguen en la clase: %v", err)
 	}
 
-	a2, err := s.CreateAssignment(prof.ID, g.ID, "Taller 2", "Resta", "", nil, AssignmentPolicy{AllowLate: true}, []FileUpload{{Name: "x.txt", Body: strings.NewReader("x")}})
+	_, err = s.CreateAssignment(prof.ID, g.ID, "Taller 2", "Resta", "", nil, AssignmentPolicy{AllowLate: true}, []FileUpload{{Name: "x.txt", Body: strings.NewReader("x")}})
 	mustNoErr(t, err)
 	g2, err := s.CreateGroup(prof.ID, c.ID, "Grupo B")
 	mustNoErr(t, err)
@@ -118,9 +113,6 @@ func TestClassAdmin(t *testing.T) {
 	mustNoErr(t, s.DeleteCourse(prof.ID, c.ID))
 	if len(s.TeacherCourses(prof.ID)) != 0 {
 		t.Fatal("la materia sigue")
-	}
-	if _, err := os.Stat(s.assignmentDir(a2.ID)); !os.IsNotExist(err) {
-		t.Fatal("la carpeta del taller de la materia borrada sigue en disco")
 	}
 	var n int
 	mustNoErr(t, s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM class_groups) + (SELECT COUNT(*) FROM assignments) + (SELECT COUNT(*) FROM assignment_files)`).Scan(&n))
@@ -250,48 +242,3 @@ func TestMonitorRole(t *testing.T) {
 	}
 }
 
-func TestUpgradeAddsMonitorRole(t *testing.T) {
-	dir := t.TempDir()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "edutrace.db")+"?_pragma=foreign_keys(1)")
-	mustNoErr(t, err)
-	old := strings.Replace(schemaSQL, "CHECK (role IN ('student', 'teacher', 'monitor'))", "CHECK (role IN ('student', 'teacher'))", 1)
-	if old == schemaSQL {
-		t.Fatal("no se pudo armar el esquema viejo")
-	}
-	_, err = db.Exec(old)
-	mustNoErr(t, err)
-	_, err = db.Exec(`INSERT INTO users (id, name, email, role, password_hash, created_at) VALUES ('p1', 'Profe', 'p@u.edu', 'teacher', 'x', '2026-01-01T00:00:00.000000000Z')`)
-	mustNoErr(t, err)
-	_, err = db.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('h', 'p1', '2999-01-01T00:00:00.000000000Z')`)
-	mustNoErr(t, err)
-	_, err = db.Exec(`INSERT INTO courses (id, teacher_id, name, created_at) VALUES ('c1', 'p1', 'Prog', '2026-01-01T00:00:00.000000000Z')`)
-	mustNoErr(t, err)
-	if _, err := db.Exec(`INSERT INTO users (id, name, email, role, password_hash, created_at) VALUES ('m', 'M', 'm@u.edu', 'monitor', 'x', '2026-01-01T00:00:00.000000000Z')`); err == nil {
-		t.Fatal("el esquema viejo aceptó monitor")
-	}
-	db.Close()
-
-	s, err := OpenStore(dir, time.Hour)
-	mustNoErr(t, err)
-	defer s.Close()
-	_, err = s.CreateUser("Moni", "moni@u.edu", "password123", RoleMonitor)
-	mustNoErr(t, err)
-	if len(s.TeacherCourses("p1")) != 1 {
-		t.Fatal("se perdió la materia")
-	}
-	var sessions int
-	mustNoErr(t, s.db.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&sessions))
-	if sessions != 1 {
-		t.Fatal("se perdió la sesión")
-	}
-	if _, err := s.db.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('z', 'nadie', '2999-01-01')`); err == nil {
-		t.Fatal("las claves foráneas quedaron desactivadas")
-	}
-	if _, err := s.db.Exec(`DELETE FROM users WHERE id = 'p1'`); err == nil {
-		t.Fatal("se pudo borrar un profesor con materias: las referencias a users se rompieron")
-	}
-	s.Close()
-	s2, err := OpenStore(dir, time.Hour)
-	mustNoErr(t, err)
-	s2.Close()
-}

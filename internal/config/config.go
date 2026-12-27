@@ -29,7 +29,8 @@ type Config struct {
 	OllamaThink string // "auto" (según el modelo), "true" o "false": razonamiento antes de responder
 	OllamaKeepAlive string // cuánto tiempo mantiene Ollama el modelo cargado en la GPU
 	AllowedOrigins string // origenes del frontend permitidos por CORS
-	TrustProxy bool // confiar en la IP que manda Caddy
+	TrustProxy bool // confiar en la IP que manda el proxy (Caddy o Traefik)
+	TrustedProxies string // redes del proxy separadas por coma, vacio es solo la maquina local
 	AIRequestsPerHour int // pedidos a la IA por estudiante y por hora
 	RetentionDays int // dias que se guardan los datos de un periodo cerrado
 	PublicURL string // direccion publica para los enlaces de los correos
@@ -45,6 +46,8 @@ type Config struct {
 	SandboxPort string // puerto del sandbox para el monitoreo
 	IAURL string // direccion del servicio de IA, vacio usa Ollama directo desde el backend
 	IAToken string // clave compartida entre el core y el servicio de IA
+	DatabaseURL string // direccion de la base de datos
+	AvisosDatabaseURL string // direccion de la base de datos de avisos
 	IAHost string // direccion donde escucha el servicio de IA
 	IAPort string // puerto del servicio de IA
 	AvisosURL string // direccion del servicio de avisos, vacio guarda los avisos en la base del core
@@ -76,6 +79,7 @@ func Load() *Config {
 		OllamaKeepAlive: envOrDefault("OLLAMA_KEEP_ALIVE", "30m"),
 		AllowedOrigins: envOrDefault("ALLOWED_ORIGINS", "http://localhost:3000"),
 		TrustProxy: os.Getenv("TRUST_PROXY") == "true",
+		TrustedProxies: envTrim("TRUSTED_PROXIES"),
 		AIRequestsPerHour: intOrDefault("AI_REQUESTS_PER_HOUR", 20),
 		RetentionDays: intOrDefault("RETENTION_DAYS", 180), // 6 meses de conservacion
 		PublicURL: strings.TrimRight(envOrDefault("PUBLIC_URL", firstOrigin(os.Getenv("ALLOWED_ORIGINS"))), "/"), // sin barra final, si falta usa el primer origen permitido
@@ -97,6 +101,8 @@ func Load() *Config {
 		AvisosToken: envTrim("AVISOS_TOKEN"),
 		AvisosHost: envOrDefault("AVISOS_HOST", "127.0.0.1"), // solo la maquina local
 		AvisosPort: envOrDefault("AVISOS_PORT", "8092"),
+		DatabaseURL: envTrim("DATABASE_URL"),
+		AvisosDatabaseURL: envTrim("AVISOS_DATABASE_URL"),
 	}
 }
 

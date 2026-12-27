@@ -58,6 +58,12 @@ func CheckSandbox(mode string) error {
 	return nil
 }
 
+// entorno de choom, bwrap y prlimit: solo PATH para encontrarlos, sin las claves del servidor
+// (el bwrap padre queda visible en /proc/1/environ dentro del sandbox, --clearenv solo limpia al hijo)
+func sandboxEnv() []string {
+	return []string{"PATH=" + os.Getenv("PATH")}
+}
+
 // indica si bwrap puede limitar el tamaño de /tmp
 func TmpLimited() bool { return bwrapHasSize() }
 

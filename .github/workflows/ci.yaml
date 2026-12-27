@@ -19,6 +19,17 @@ jobs:
   backend:
     name: Backend (Go)
     runs-on: ubuntu-24.04
+    services:
+      postgres: # base de pruebas, la misma version que produccion
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: edutrace
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - name: Descargar el código
         uses: actions/checkout@v5
@@ -35,8 +46,17 @@ jobs:
       - name: Revisión estática
         run: go vet ./...
 
+      - name: Cliente de PostgreSQL 17 (pg_dump y pg_restore para las pruebas de respaldos)
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
       - name: Pruebas
         run: go test -count=1 ./...
+        env:
+          EDUTRACE_TEST_DATABASE_URL: postgres://postgres:edutrace@localhost:5432/postgres?sslmode=disable
 
       - name: Vulnerabilidades conocidas (Go)
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
@@ -79,6 +99,17 @@ jobs:
     name: Accesibilidad (WCAG 2.1 AA)
     runs-on: ubuntu-24.04
     needs: [backend, frontend]
+    services:
+      postgres: # base de pruebas, la misma version que produccion
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: edutrace
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     env:
       E2E_API: http://localhost:8080
       E2E_WEB: http://localhost:3000
@@ -109,6 +140,7 @@ jobs:
           DATA_DIR: ${{ runner.temp }}/datos
           TEACHER_CODE: codigo-de-ci
           SANDBOX: none
+          DATABASE_URL: postgres://postgres:edutrace@localhost:5432/postgres?sslmode=disable
           ALLOWED_ORIGINS: http://localhost:3000
           OLLAMA_BASE_URL: http://127.0.0.1:9
 

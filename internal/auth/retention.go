@@ -67,7 +67,7 @@ func (s *Store) CloseCourse(teacherID, courseID string) (*time.Time, error) {
 	defer tx.Rollback()
 	var name string
 	var closed sql.NullString // fecha de cierre actual
-	err = tx.QueryRow(`SELECT name, closed_at FROM courses WHERE id = ? AND id IN (SELECT course_id FROM course_staff WHERE teacher_id = ?)`, courseID, teacherID).Scan(&name, &closed) // la materia debe ser del profesor
+	err = tx.QueryRow(`SELECT name, closed_at FROM courses WHERE id = ? AND id IN (SELECT course_id FROM course_staff WHERE teacher_id = ?) FOR UPDATE`, courseID, teacherID).Scan(&name, &closed) // la materia debe ser del profesor, y la fila queda bloqueada hasta cerrar
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -77,7 +77,7 @@ func (s *Store) CloseCourse(teacherID, courseID string) (*time.Time, error) {
 	if closed.Valid { // ya estaba cerrada
 		return s.purgeDate(timePtr(closed)), nil
 	}
-	now := time.Now().UTC() // fecha de cierre
+	now := fmtTime(time.Now()) // fecha de cierre con la misma precision que guarda la base
 	purge := s.purgeDate(&now) // fecha de borrado
 	if _, err := tx.Exec(`UPDATE courses SET closed_at = ? WHERE id = ?`, fmtTime(now), courseID); err != nil { // marca el cierre
 		return nil, err
@@ -139,18 +139,10 @@ func (s *Store) purgeCourse(courseID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	ids, err := queryIDs(tx, `SELECT a.id FROM assignments a JOIN class_groups g ON g.id = a.group_id WHERE g.course_id = ?`, courseID) // talleres para borrar sus adjuntos
-	if err != nil {
+	if err := affected(tx.Exec(`DELETE FROM courses WHERE id = ?`, courseID)); err != nil { // borrado en cascada, con los adjuntos
 		return err
 	}
-	if err := affected(tx.Exec(`DELETE FROM courses WHERE id = ?`, courseID)); err != nil { // borrado en cascada
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.removeAssignmentDirs(ids) // borra los archivos
-	return nil
+	return tx.Commit()
 }
 
 // borra una cuenta inactiva
@@ -169,6 +161,8 @@ func (s *Store) purgeAccount(userID string) error {
 // borra materias vencidas, cuentas inactivas sin clases, avisos y registros viejos y sesiones vencidas
 func (s *Store) Purge(now time.Time) (PurgeReport, error) {
 	var r PurgeReport
+	s.db.Exec(`DELETE FROM rate_hits WHERE at <= ?`, fmtTime(now.Add(-24*time.Hour))) // intentos viejos, ningun limite mira mas de un dia
+	s.db.Exec(`DELETE FROM inflight WHERE until <= ?`, fmtTime(now)) // marcas de operaciones que quedaron de un proceso caido
 	if s.retention == 0 { // borrado desactivado
 		return r, nil
 	}

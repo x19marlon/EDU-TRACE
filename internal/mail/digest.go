@@ -30,6 +30,7 @@ type Pending struct {
 type Queue interface {
 	PendingEmails(createdBefore, createdAfter time.Time, limit int) ([]Pending, error) // avisos sin leer ni enviar agrupados por usuario
 	MarkEmailed(ids []int64) error // marca avisos como enviados
+	Exclusive(ctx context.Context, name string, fn func()) // corre fn en una sola replica a la vez
 }
 
 // envio periodico de los avisos por correo, un correo por usuario
@@ -53,7 +54,7 @@ func (d *Digest) Run(ctx context.Context) {
 	ticker := time.NewTicker(digestEvery) // reloj de cada minuto
 	defer ticker.Stop()
 	for {
-		d.sendPending(time.Now()) // envia lo pendiente
+		d.queue.Exclusive(ctx, "correo", func() { d.sendPending(time.Now()) }) // una sola replica envia, asi nadie recibe el correo dos veces
 		select {
 		case <-ctx.Done(): // el servidor se apaga
 			return

@@ -61,7 +61,7 @@ func TestLateSubmissions(t *testing.T) {
 	}
 
 	var de *DeadlineError
-	if _, err := send(KindOfficial, closed.ID); !errors.As(err, &de) || de.Late || !de.ClosedAt.Equal(past.Truncate(time.Nanosecond)) {
+	if _, err := send(KindOfficial, closed.ID); !errors.As(err, &de) || de.Late || !de.ClosedAt.Equal(past.UTC().Truncate(time.Microsecond)) {
 		t.Fatalf("entrega a un taller cerrado: %v", err)
 	}
 	if _, err := send(KindOfficial, expired.ID); !errors.As(err, &de) || !de.Late {

@@ -1,0 +1,183 @@
+# Reglas de red: todo prohibido por defecto y solo se abre lo que el diseno permite
+#   entrada publica -> server y web (desde el controlador de ingress)
+#   server -> sandbox, ia, avisos y la base edutrace
+#   avisos -> la base avisos y el servidor de correo
+#   ia -> ollama; ollama -> internet solo para bajar el modelo
+#   sandbox -> nada (sin red)
+# El aislamiento por base (core solo a edutrace, avisos solo a avisos) lo hacen los usuarios
+# y el pg_hba del Cluster; aqui solo se decide quien llega al puerto 5432.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: todo-prohibido
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# DNS del cluster para todos los pods salvo el sandbox
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: NotIn, values: [sandbox] }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# server: recibe del ingress y llama a sus servicios y a su base
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: server
+spec:
+  podSelector: { matchLabels: { app: server } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {} # el controlador de ingress vive en otro namespace (Traefik en kube-system en k3s)
+          podSelector: { matchLabels: { app.kubernetes.io/name: traefik } } # el overlay local lo cambia a ingress-nginx
+        - podSelector: { matchLabels: { app: operacion } } # vigilar.sh revisa /api/health
+      ports: [{ port: 8080 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: sandbox } } }]
+      ports: [{ port: 8090 }]
+    - to: [{ podSelector: { matchLabels: { app: ia } } }]
+      ports: [{ port: 8091 }]
+    - to: [{ podSelector: { matchLabels: { app: avisos } } }]
+      ports: [{ port: 8092 }]
+    - to: [{ podSelector: { matchLabels: { cnpg.io/cluster: edutrace-db } } }]
+      ports: [{ port: 5432 }]
+---
+# web: solo recibe del ingress; el navegador llama a la API por el dominio publico
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+spec:
+  podSelector: { matchLabels: { app: web } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+          podSelector: { matchLabels: { app.kubernetes.io/name: traefik } }
+        - podSelector: { matchLabels: { app: operacion } }
+      ports: [{ port: 3000 }]
+  egress: []
+---
+# sandbox: solo el core le habla; no sale a ningun lado, ni siquiera al DNS
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox
+spec:
+  podSelector: { matchLabels: { app: sandbox } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: server } } }]
+      ports: [{ port: 8090 }]
+  egress: []
+---
+# ia: solo el core le habla y solo llega a ollama
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ia
+spec:
+  podSelector: { matchLabels: { app: ia } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: server } } }]
+      ports: [{ port: 8091 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: ollama } } }]
+      ports: [{ port: 11434 }]
+---
+# ollama: solo la ia le habla; sale a internet (HTTPS) solo para descargar el modelo
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ollama
+spec:
+  podSelector: { matchLabels: { app: ollama } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: ia } } }]
+      ports: [{ port: 11434 }]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+      ports: [{ port: 443 }]
+---
+# avisos: el core le entrega los eventos; llega a su base y al servidor de correo
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: avisos
+spec:
+  podSelector: { matchLabels: { app: avisos } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: server } } }]
+      ports: [{ port: 8092 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { cnpg.io/cluster: edutrace-db } } }]
+      ports: [{ port: 5432 }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+      ports: [{ port: 587 }, { port: 465 }]
+---
+# PostgreSQL: el core, avisos, los respaldos y el propio operador
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: edutrace-db } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: server } }
+        - podSelector: { matchLabels: { app: avisos } }
+        - podSelector: { matchLabels: { app: operacion } }
+      ports: [{ port: 5432 }]
+    - from: # el operador revisa el estado de cada instancia
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+      ports: [{ port: 8000 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { cnpg.io/cluster: edutrace-db } } }] # replicas entre si
+      ports: [{ port: 5432 }]
+    - to: [{ ipBlock: { cidr: 0.0.0.0/0 } }] # la API de Kubernetes y Object Storage (respaldo continuo)
+      ports: [{ port: 443 }, { port: 6443 }]
+---
+# operacion: respaldos y vigilancia; llega a la base, a la app y a internet para subir y avisar
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: operacion
+spec:
+  podSelector: { matchLabels: { app: operacion } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to: [{ podSelector: { matchLabels: { cnpg.io/cluster: edutrace-db } } }]
+      ports: [{ port: 5432 }]
+    - to: [{ podSelector: { matchLabels: { app: server } } }]
+      ports: [{ port: 8080 }]
+    - to: [{ podSelector: { matchLabels: { app: web } } }]
+      ports: [{ port: 3000 }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+      ports: [{ port: 443 }]

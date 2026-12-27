@@ -46,7 +46,7 @@ type FileUpload struct {
 	Body io.Reader // contenido
 }
 
-// carpeta en disco de los adjuntos de un taller
+// carpeta en disco donde estaban los adjuntos antes de guardarlos en la base
 func (s *Store) assignmentDir(id string) string {
 	return filepath.Join(s.dir, "assignments", id)
 }
@@ -89,20 +89,14 @@ func (s *Store) CreateAssignment(teacherID, groupID, title, statement, rubric st
 		AllowLate: policy.AllowLate, LateUntil: policy.LateUntil, LatePenalty: policy.LatePenalty, Evaluation: policy.Evaluation,
 	}
 
-	// Primero los archivos en disco; si algo falla después, se borra la carpeta.
-	dir := s.assignmentDir(id) // carpeta de adjuntos
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	fail := func(err error) (*Assignment, error) { // si algo falla se borra la carpeta
-		os.RemoveAll(dir)
-		return nil, err
-	}
-	written, err := writeUploads(dir, files) // guarda los archivos
+	written, err := readUploads(files) // lee los archivos
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
-	a.Files = written // adjuntos guardados
+	fail := func(err error) (*Assignment, error) { return nil, err } // la transaccion deshace todo
+	for _, f := range written {
+		a.Files = append(a.Files, f.AssignmentFile) // datos de cada adjunto
+	}
 
 	// El taller y sus archivos se registran juntos o no se registra nada.
 	tx, err := s.db.Begin() // inicia la transaccion
@@ -115,9 +109,9 @@ func (s *Store) CreateAssignment(teacherID, groupID, title, statement, rubric st
 		a.AllowLate, fmtTimePtr(a.LateUntil), floatArg(a.LatePenalty), a.Evaluation); err != nil {
 		return fail(err)
 	}
-	for i, f := range a.Files { // registra cada adjunto con su posicion
-		if _, err := tx.Exec(`INSERT INTO assignment_files (id, assignment_id, name, size, content_type, position)
-			VALUES (?, ?, ?, ?, ?, ?)`, f.ID, a.ID, f.Name, f.Size, f.ContentType, i); err != nil {
+	for i, f := range written { // registra cada adjunto con su posicion y su contenido
+		if _, err := tx.Exec(`INSERT INTO assignment_files (id, assignment_id, name, size, content_type, position, data)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, f.ID, a.ID, f.Name, f.Size, f.ContentType, i, f.data); err != nil {
 			return fail(err)
 		}
 	}
@@ -343,19 +337,59 @@ func (s *Store) AssignmentInGroup(assignmentID, groupID string) bool {
 	return err == nil && n > 0
 }
 
-// AssignmentFilePath devuelve la ruta en disco y los datos de un adjunto si el usuario puede verlo.
-func (s *Store) AssignmentFilePath(u *User, assignmentID, fileID string) (string, AssignmentFile, error) {
+// AssignmentFileData devuelve los datos y el contenido de un adjunto si el usuario puede verlo.
+func (s *Store) AssignmentFileData(u *User, assignmentID, fileID string) (AssignmentFile, []byte, error) {
 	if _, _, _, err := s.visibleAssignment(u, assignmentID); err != nil { // el usuario debe poder ver el taller
-		return "", AssignmentFile{}, err
+		return AssignmentFile{}, nil, err
 	}
 	f := AssignmentFile{ID: fileID} // datos del adjunto
-	err := s.db.QueryRow(`SELECT name, size, content_type FROM assignment_files WHERE id = ? AND assignment_id = ?`,
-		fileID, assignmentID).Scan(&f.Name, &f.Size, &f.ContentType) // el adjunto debe ser de ese taller
-	if errors.Is(err, sql.ErrNoRows) { // no existe
-		return "", AssignmentFile{}, ErrNotFound
+	var data []byte // contenido
+	err := s.db.QueryRow(`SELECT name, size, content_type, data FROM assignment_files WHERE id = ? AND assignment_id = ? AND data IS NOT NULL`,
+		fileID, assignmentID).Scan(&f.Name, &f.Size, &f.ContentType, &data) // el adjunto debe ser de ese taller
+	if errors.Is(err, sql.ErrNoRows) { // no existe o su archivo se perdio antes de pasarlo a la base
+		return AssignmentFile{}, nil, ErrNotFound
 	}
 	if err != nil {
-		return "", AssignmentFile{}, err
+		return AssignmentFile{}, nil, err
 	}
-	return filepath.Join(s.assignmentDir(assignmentID), fileID), f, nil // ruta del archivo en disco
+	return f, data, nil
+}
+
+// pasa a la base los adjuntos que siguen en disco (de antes de la fase 3). no borra el disco;
+// se puede correr las veces que sea, solo toca los que aun no tienen contenido
+func (s *Store) importAttachmentFiles() error {
+	rows, err := s.db.Query(`SELECT assignment_id, id FROM assignment_files WHERE data IS NULL`)
+	if err != nil {
+		return err
+	}
+	type pending struct{ assignmentID, id string } // adjunto sin contenido
+	var list []pending
+	for rows.Next() {
+		var p pending
+		if err := rows.Scan(&p.assignmentID, &p.id); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	moved := 0 // adjuntos pasados
+	for _, p := range list {
+		data, err := os.ReadFile(filepath.Join(s.assignmentDir(p.assignmentID), p.id)) // archivo viejo en disco
+		if err != nil {
+			slog.Warn("adjunto sin archivo en disco", "taller", p.assignmentID, "adjunto", p.id, "error", err)
+			continue
+		}
+		if _, err := s.db.Exec(`UPDATE assignment_files SET data = ? WHERE id = ? AND data IS NULL`, data, p.id); err != nil {
+			return err
+		}
+		moved++
+	}
+	if moved > 0 {
+		slog.Info("adjuntos pasados del disco a la base", "adjuntos", moved, "carpeta", filepath.Join(s.dir, "assignments"))
+	}
+	return nil
 }

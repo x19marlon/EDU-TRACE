@@ -1,0 +1,141 @@
+# Desarrollo con Docker
+# Solo PostgreSQL (lo usa start.sh): docker compose up -d postgres
+# Todo en contenedores: docker compose --profile completo up -d --build
+# El perfil completo usa los puertos 3000 y 8080, asi que start.sh tiene que estar apagado
+# Los tokens internos salen del .env; si faltan se usan claves de desarrollo, que no salen de las redes internas
+
+# opciones comunes de los servicios propios: sin privilegios y con la raiz de solo lectura
+x-endurecido: &endurecido
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+  profiles: [completo]
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: edutrace-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:-edutrace} # clave del administrador
+      EDUTRACE_DB_PASSWORD: ${EDUTRACE_DB_PASSWORD:-edutrace-dev} # clave del usuario del core
+      AVISOS_DB_PASSWORD: ${AVISOS_DB_PASSWORD:-avisos-dev} # clave del usuario de avisos
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - edutrace-pg:/var/lib/postgresql/data # los datos sobreviven al contenedor
+      - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro # crea bases y usuarios la primera vez
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  server:
+    <<: *endurecido
+    build: { context: ., target: server }
+    image: edutrace-server:dev
+    environment:
+      DATABASE_URL: postgres://edutrace:${EDUTRACE_DB_PASSWORD:-edutrace-dev}@postgres:5432/edutrace?sslmode=disable
+      TEACHER_CODE: ${TEACHER_CODE:-admin123}
+      ALLOWED_ORIGINS: http://localhost:3000 # la web del contenedor de al lado, vista desde el navegador
+      PUBLIC_URL: http://localhost:3000
+      COOKIE_SECURE: "false" # http en el PC
+      SANDBOX_URL: http://sandbox:8090
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:-dev-sandbox}
+      IA_URL: http://ia:8091
+      IA_TOKEN: ${IA_TOKEN:-dev-ia}
+      AVISOS_URL: http://avisos:8092
+      AVISOS_TOKEN: ${AVISOS_TOKEN:-dev-avisos}
+    tmpfs: [/tmp] # DATA_DIR de la imagen vive aqui
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [default, sandbox, ia]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # compila y corre el codigo de los estudiantes, en una red sin salida
+  sandbox:
+    <<: *endurecido
+    build: { context: ., target: sandbox }
+    image: edutrace-sandbox:dev
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:-dev-sandbox}
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/docker/seccomp-sandbox.json # perfil de Docker mas lo que bwrap necesita para sus namespaces
+      - systempaths=unconfined # bwrap monta un /proc nuevo, el kernel no lo deja si el de Docker esta enmascarado
+    tmpfs:
+      - /tmp:exec,size=1g,mode=1777 # carpetas de trabajo de g++, exec para correr el binario
+    mem_limit: 3g
+    pids_limit: 1024
+    networks: [sandbox]
+
+  ia:
+    <<: *endurecido
+    build: { context: ., target: ia }
+    image: edutrace-ia:dev
+    environment:
+      IA_TOKEN: ${IA_TOKEN:-dev-ia}
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
+    networks: [ia]
+
+  avisos:
+    <<: *endurecido
+    build: { context: ., target: avisos }
+    image: edutrace-avisos:dev
+    environment:
+      AVISOS_DATABASE_URL: postgres://avisos:${AVISOS_DB_PASSWORD:-avisos-dev}@postgres:5432/avisos?sslmode=disable
+      AVISOS_TOKEN: ${AVISOS_TOKEN:-dev-avisos}
+      PUBLIC_URL: http://localhost:3000 # enlaces de los correos
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *endurecido
+    build:
+      context: web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8080 # el navegador llama al backend por el puerto publicado
+    image: edutrace-web:dev
+    tmpfs: [/app/.next/cache, /tmp]
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  # imagen oficial, los modelos quedan en un volumen
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    profiles: [completo]
+    volumes:
+      - edutrace-ollama:/root/.ollama
+    networks: [default, ia] # default para descargar modelos
+
+  # descarga el modelo una vez, las siguientes veces termina enseguida
+  ollama-modelo:
+    image: ollama/ollama:latest
+    profiles: [completo]
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-llama3.2:3b}"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on: [ollama]
+    restart: on-failure
+
+networks:
+  default:
+  sandbox:
+    internal: true # sin salida a internet ni a otros contenedores
+  ia:
+    internal: true # la ia solo habla con el core y con ollama
+
+volumes:
+  edutrace-pg:
+  edutrace-ollama:

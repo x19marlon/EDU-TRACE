@@ -1,0 +1,25 @@
+# configuracion sin secretos, la leen todos los servicios con envFrom
+# los overlays cambian las direcciones publicas, la red de pods y Ollama
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edutrace-config
+data:
+  # direcciones internas entre servicios (nombres de los Service)
+  SANDBOX_URL: http://sandbox:8090
+  IA_URL: http://ia:8091
+  AVISOS_URL: http://avisos:8092
+  OLLAMA_BASE_URL: http://ollama:11434
+  OLLAMA_MODEL: llama3.2:3b
+  # direccion publica y origenes permitidos (los pone el overlay)
+  PUBLIC_URL: https://edutrace.example
+  ALLOWED_ORIGINS: https://edutrace.example
+  COOKIE_SECURE: "true"
+  # el proxy (Traefik o nginx) es otro pod: se confia en X-Forwarded-For solo desde la red de pods
+  TRUST_PROXY: "true"
+  TRUSTED_PROXIES: 10.42.0.0/16
+  # compilaciones a la vez por pod del sandbox (2 pods, 4 en total)
+  MAX_SANDBOXES: "2"
+  SESSION_TTL_HOURS: "72"
+  RETENTION_DAYS: "180"
+  SMTP_PORT: "587"

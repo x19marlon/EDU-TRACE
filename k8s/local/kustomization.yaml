@@ -1,0 +1,57 @@
+# minikube en el PC (fase 7)
+# las imagenes se construyen en el PC y se cargan con «minikube image load edutrace-<imagen>:dev»
+# entrada por http://edutrace.localhost con el addon ingress (nginx) y «minikube tunnel»
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: edutrace
+resources:
+  - ../base
+images:
+  - { name: edutrace-server, newName: edutrace-server, newTag: dev }
+  - { name: edutrace-web, newName: edutrace-web, newTag: local } # construida con NEXT_PUBLIC_API_URL=http://edutrace.localhost
+  - { name: edutrace-sandbox, newName: edutrace-sandbox, newTag: dev }
+  - { name: edutrace-ia, newName: edutrace-ia, newTag: dev }
+  - { name: edutrace-avisos, newName: edutrace-avisos, newTag: dev }
+  - { name: edutrace-operacion, newName: edutrace-operacion, newTag: dev }
+patches:
+  # direccion local sin HTTPS
+  - target: { kind: ConfigMap, name: edutrace-config }
+    patch: |
+      - { op: replace, path: /data/PUBLIC_URL, value: "http://edutrace.localhost" }
+      - { op: replace, path: /data/ALLOWED_ORIGINS, value: "http://edutrace.localhost" }
+      - { op: replace, path: /data/COOKIE_SECURE, value: "false" }
+      - { op: replace, path: /data/TRUSTED_PROXIES, value: "10.244.0.0/16" }
+  - target: { kind: Ingress, name: edutrace }
+    patch: |
+      - { op: add, path: /spec/ingressClassName, value: nginx }
+      - { op: replace, path: /spec/rules/0/host, value: edutrace.localhost }
+  # en minikube el controlador de ingress es ingress-nginx
+  - target: { kind: NetworkPolicy, name: "server|web" }
+    patch: |
+      - { op: replace, path: /spec/ingress/0/from/0/podSelector/matchLabels, value: { app.kubernetes.io/name: ingress-nginx } }
+  # imagenes locales: nunca se descargan
+  - target: { kind: Deployment }
+    patch: |
+      - { op: add, path: /spec/template/spec/containers/0/imagePullPolicy, value: IfNotPresent }
+  - target: { kind: CronJob }
+    patch: |
+      - { op: add, path: /spec/jobTemplate/spec/template/spec/containers/0/imagePullPolicy, value: IfNotPresent }
+  # la API de Kubernetes de minikube escucha en 8443; Calico revisa el puerto ya traducido del Service
+  - target: { kind: NetworkPolicy, name: postgres }
+    patch: |
+      - { op: add, path: /spec/egress/1/ports/-, value: { port: 8443 } }
+  # Ollama queda fuera del cluster, en el PC con la GPU (host.minikube.internal)
+  - target: { kind: Deployment, name: ollama }
+    patch: |
+      - { op: replace, path: /spec/replicas, value: 0 }
+  - target: { kind: ConfigMap, name: edutrace-config }
+    patch: |
+      - { op: replace, path: /data/OLLAMA_BASE_URL, value: "http://host.minikube.internal:11434" }
+  # la ia sale del cluster hacia el Ollama del PC
+  - target: { kind: NetworkPolicy, name: ia }
+    patch: |
+      - op: add
+        path: /spec/egress/-
+        value:
+          to: [{ ipBlock: { cidr: 192.168.0.0/16 } }, { ipBlock: { cidr: 172.16.0.0/12 } }]
+          ports: [{ port: 11434, protocol: TCP }]

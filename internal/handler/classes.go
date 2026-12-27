@@ -25,7 +25,7 @@ func NewClassesHandler(store *auth.Store, comp Runner, drafts *DraftQueue) *Clas
 	return &ClassesHandler{
 		store: store,
 		compiler: comp,
-		joinLimits: auth.NewLoginLimiter(10, 15*time.Minute), // maximo 10 intentos de unirse a una clase en 15 minutos
+		joinLimits: store.NewLimiter("unirse", 10, 15*time.Minute), // maximo 10 intentos de unirse a una clase en 15 minutos
 		drafts: drafts,
 	}
 }

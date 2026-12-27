@@ -1,0 +1,99 @@
+name: Imágenes
+
+# Construye las seis imagenes para amd64 (PC) y arm64 (Oracle Ampere)
+# En main se publican en ghcr.io solo si el CI paso; en un pull request solo se prueba que construyan
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - scripts/respaldar.sh
+      - scripts/vigilar.sh
+      - web/Dockerfile
+      - web/.dockerignore
+      - web/next.config.mjs
+      - .github/workflows/imagenes.yaml
+  workflow_dispatch:
+
+concurrency:
+  group: imagenes-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  construir:
+    name: ${{ matrix.imagen }}
+    # en main solo si el CI termino bien, en los demas casos siempre
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # publicar en ghcr.io
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { imagen: server, contexto: ., objetivo: server }
+          - { imagen: ia, contexto: ., objetivo: ia }
+          - { imagen: avisos, contexto: ., objetivo: avisos }
+          - { imagen: sandbox, contexto: ., objetivo: sandbox }
+          - { imagen: operacion, contexto: ., objetivo: operacion }
+          - { imagen: web, contexto: web, objetivo: web }
+    env:
+      PUBLICAR: ${{ github.event_name != 'pull_request' }}
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMMIT }} # el commit que paso el CI, no uno mas nuevo
+
+      - name: Emulación arm64 (solo la usan apt del sandbox y npm de la web)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Preparar buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Entrar a ghcr.io
+        if: env.PUBLICAR == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ghcr.io exige minusculas en el nombre del dueño
+      - name: Nombre de la imagen
+        run: echo "IMAGEN=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/edutrace-${{ matrix.imagen }}" >> "$GITHUB_ENV"
+
+      - name: Etiquetas
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGEN }}
+          tags: |
+            type=raw,value=${{ env.COMMIT }}
+            type=raw,value=latest,enable=${{ env.PUBLICAR }}
+
+      - name: Construir${{ github.event_name != 'pull_request' && ' y publicar' || '' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.contexto }}
+          target: ${{ matrix.objetivo }}
+          # en un pull request basta amd64 para saber que construye
+          platforms: ${{ env.PUBLICAR == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ env.PUBLICAR == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # la web lleva la direccion publica del backend escrita en el JavaScript
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://edutrace.ivanlastra.dev
+          cache-from: type=gha,scope=${{ matrix.imagen }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.imagen }}
+          provenance: false

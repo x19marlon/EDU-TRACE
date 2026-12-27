@@ -2,8 +2,6 @@ package auth
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -150,9 +148,9 @@ func TestCriteriaAndClone(t *testing.T) {
 			if !a.Evaluation || len(a.Files) != 1 {
 				t.Fatalf("archivos y modo evaluación copiados: %+v", a)
 			}
-			body, err := os.ReadFile(filepath.Join(s.assignmentDir(a.ID), a.Files[0].ID))
+			_, body, err := s.AssignmentFileData(f.prof, a.ID, a.Files[0].ID)
 			if err != nil || string(body) != "1 2 3" {
-				t.Fatalf("el archivo debe copiarse en disco: %q %v", body, err)
+				t.Fatalf("el archivo debe copiarse: %q %v", body, err)
 			}
 			if a.Files[0].ID == withFile.Files[0].ID {
 				t.Fatal("el archivo copiado necesita un id nuevo")

@@ -97,7 +97,7 @@ func (s *Store) SetAssignmentCriteria(teacherID, assignmentID string, list []Cri
 			if _, err := tx.Exec(`UPDATE assignment_criteria SET name = ?, points = ? WHERE id = ?`, c.Name, c.Points, c.ID); err != nil {
 				return nil, err
 			}
-			if _, err := tx.Exec(`UPDATE review_criteria SET score = MIN(score, ?) WHERE criterion_id = ?`, c.Points, c.ID); err != nil { // si bajo el maximo se recortan los puntajes dados
+			if _, err := tx.Exec(`UPDATE review_criteria SET score = LEAST(score, ?) WHERE criterion_id = ?`, c.Points, c.ID); err != nil { // si bajo el maximo se recortan los puntajes dados
 				return nil, err
 			}
 		} else { // criterio nuevo

@@ -1,0 +1,58 @@
+# k3s en Oracle (fase 8): https://edutrace.ivanlastra.dev
+# antes: CloudNativePG, su plugin barman-cloud y cert-manager instalados (ver el diseno)
+# las imagenes vienen de ghcr.io; para fijar una version: kustomize edit set image ...:<commit>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: edutrace
+resources:
+  - ../base
+  - seguridad.yaml
+components:
+  - ../componentes/respaldo-continuo
+# imagenes de GitHub Actions; para fijar una version cambia newTag por el commit
+images:
+  - name: edutrace-server
+    newName: ghcr.io/x19marlon/edutrace-server
+    newTag: latest
+  - name: edutrace-web
+    newName: ghcr.io/x19marlon/edutrace-web
+    newTag: latest
+  - name: edutrace-sandbox
+    newName: ghcr.io/x19marlon/edutrace-sandbox
+    newTag: latest
+  - name: edutrace-ia
+    newName: ghcr.io/x19marlon/edutrace-ia
+    newTag: latest
+  - name: edutrace-avisos
+    newName: ghcr.io/x19marlon/edutrace-avisos
+    newTag: latest
+  - name: edutrace-operacion
+    newName: ghcr.io/x19marlon/edutrace-operacion
+    newTag: latest
+patches:
+  - target: { kind: ConfigMap, name: edutrace-config }
+    patch: |
+      - { op: replace, path: /data/PUBLIC_URL, value: "https://edutrace.ivanlastra.dev" }
+      - { op: replace, path: /data/ALLOWED_ORIGINS, value: "https://edutrace.ivanlastra.dev" }
+  # Traefik de k3s, HTTPS con Let's Encrypt y los encabezados de seguridad del Caddyfile
+  - target: { kind: Ingress, name: edutrace }
+    patch: |
+      - { op: add, path: /spec/ingressClassName, value: traefik }
+      - { op: replace, path: /spec/rules/0/host, value: edutrace.ivanlastra.dev }
+      - op: add
+        path: /spec/tls
+        value: [{ hosts: [edutrace.ivanlastra.dev], secretName: edutrace-tls }]
+      - op: add
+        path: /metadata/annotations
+        value:
+          cert-manager.io/cluster-issuer: letsencrypt
+          traefik.ingress.kubernetes.io/router.entrypoints: websecure
+          traefik.ingress.kubernetes.io/router.middlewares: edutrace-seguridad@kubernetescrd
+  # las imagenes de ghcr.io son privadas hasta que se publiquen; si siguen privadas
+  # k8s/secretos.sh crea ghcr-lectura con un token de solo lectura
+  - target: { kind: Deployment, name: "server|web|sandbox|ia|avisos" }
+    patch: |
+      - { op: add, path: /spec/template/spec/imagePullSecrets, value: [{ name: ghcr-lectura }] }
+  - target: { kind: CronJob }
+    patch: |
+      - { op: add, path: /spec/jobTemplate/spec/template/spec/imagePullSecrets, value: [{ name: ghcr-lectura }] }

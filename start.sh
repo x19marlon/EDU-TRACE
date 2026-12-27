@@ -136,7 +136,18 @@ else
     ollama pull "$MODEL_TAG"
 fi
 
-# 5. Compilar e iniciar servicios
+# 5. PostgreSQL de desarrollo
+echo -e "\n${BLUE}Verificando PostgreSQL${NC}"
+if [ -z "${DATABASE_URL:-}" ]; then
+    echo -e "${RED}Falta DATABASE_URL en el .env (mira .env.example)${NC}"
+    exit 1
+fi
+if [[ "$DATABASE_URL" == *@127.0.0.1:5432/* || "$DATABASE_URL" == *@localhost:5432/* ]]; then # base local: se levanta con docker compose
+    docker compose up -d --wait postgres > /dev/null || { echo -e "${RED}No se pudo levantar PostgreSQL con docker compose${NC}"; exit 1; }
+fi
+echo -e "${GREEN}✓ PostgreSQL listo${NC}"
+
+# 6. Compilar e iniciar servicios
 echo -e "\n${BLUE}Compilando e iniciando servicios${NC}"
 
 if [ "$SANDBOX" = "bwrap" ]; then

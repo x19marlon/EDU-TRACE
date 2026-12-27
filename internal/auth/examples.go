@@ -42,7 +42,7 @@ func (s *Store) SetGroupExamples(teacherID, groupID string, ids []string, enable
 	now := fmtTime(time.Now()) // fecha en que se agrega
 	for _, id := range ids {
 		if enabled { // activar
-			_, err = tx.Exec(`INSERT OR IGNORE INTO group_examples (group_id, example_id, added_at) VALUES (?, ?, ?)`, groupID, id, now) // si ya estaba no pasa nada
+			_, err = tx.Exec(`INSERT INTO group_examples (group_id, example_id, added_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, groupID, id, now) // si ya estaba no pasa nada
 		} else { // desactivar
 			_, err = tx.Exec(`DELETE FROM group_examples WHERE group_id = ? AND example_id = ?`, groupID, id)
 		}

@@ -1,0 +1,67 @@
+# PostgreSQL con el operador CloudNativePG (se instala aparte, ver docs/diseno-postgres-kubernetes.md)
+# Un cluster con dos bases, como deploy/postgres/init.sh: edutrace para el core y avisos para su servicio,
+# cada una con su usuario y sin acceso a la otra
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: edutrace-db
+spec:
+  instances: 1 # un nodo; para crecer basta subir a 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-minimal-trixie # la misma version que el PC
+  enablePDB: false # con una sola instancia el PDB impediria vaciar el nodo para actualizar k3s
+  storage:
+    size: 5Gi
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  postgresql:
+    parameters:
+      max_connections: "100"
+      shared_buffers: 128MB
+    # cada usuario solo entra a su base (equivale al REVOKE CONNECT de init.sh)
+    # estas lineas van antes de la regla general del operador
+    pg_hba:
+      - host avisos edutrace all reject
+      - host edutrace_simulacro avisos all reject
+      - host edutrace avisos all reject
+  bootstrap:
+    initdb:
+      database: edutrace
+      owner: edutrace
+      secret:
+        name: edutrace-db # usuario y clave del core, lo crea k8s/secretos.sh
+  managed:
+    roles:
+      - name: edutrace # el operador mantiene la clave igual al Secret
+        ensure: present
+        login: true
+        passwordSecret:
+          name: edutrace-db
+      - name: avisos
+        ensure: present
+        login: true
+        passwordSecret:
+          name: avisos-db
+---
+# base del servicio de avisos, de su propio usuario
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: avisos
+spec:
+  cluster:
+    name: edutrace-db
+  name: avisos
+  owner: avisos
+---
+# base desechable para el simulacro de restauracion del CronJob respaldo
+# su nombre termina en _simulacro, la unica que cmd/respaldo acepta borrar
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: edutrace-simulacro
+spec:
+  cluster:
+    name: edutrace-db
+  name: edutrace_simulacro
+  owner: edutrace

@@ -1,0 +1,142 @@
+# Tareas de operacion con la imagen edutrace-operacion (respaldo, pg_dump 17, rclone y vigilar.sh)
+#
+# respaldo: cada noche pg_dump de las dos bases, simulacro de restauracion en una base desechable
+#   y subida a Object Storage con rclone si existe el Secret edutrace-respaldo-remoto
+# vigilar: cada 5 minutos revisa /api/health, la web y la edad del ultimo respaldo; avisa a ALERTA_URL
+#
+# Los respaldos quedan en un volumen propio; los dos CronJob lo montan (vigilar solo para leer)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: respaldos
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 5Gi }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: respaldo
+spec:
+  schedule: "30 2 * * *" # 02:30, como edutrace-respaldo.timer
+  timeZone: America/Bogota
+  concurrencyPolicy: Forbid # nunca dos respaldos a la vez
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: { app: operacion }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10002
+            runAsGroup: 10002
+            fsGroup: 10002 # el volumen queda escribible para el usuario operacion
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: respaldo
+              image: edutrace-operacion
+              envFrom:
+                - secretRef: { name: edutrace-respaldo-remoto, optional: true } # RESPALDO_RCLONE y RCLONE_CONFIG_*
+              env:
+                - name: DB_USER
+                  valueFrom: { secretKeyRef: { name: edutrace-db, key: username } }
+                - name: DB_PASSWORD
+                  valueFrom: { secretKeyRef: { name: edutrace-db, key: password } }
+                - name: AVISOS_USER
+                  valueFrom: { secretKeyRef: { name: avisos-db, key: username } }
+                - name: AVISOS_PASSWORD
+                  valueFrom: { secretKeyRef: { name: avisos-db, key: password } }
+                - name: DATABASE_URL
+                  value: postgres://$(DB_USER):$(DB_PASSWORD)@edutrace-db-rw:5432/edutrace?sslmode=verify-full&sslrootcert=/etc/edutrace-db/ca.crt
+                - name: AVISOS_DATABASE_URL
+                  value: postgres://$(AVISOS_USER):$(AVISOS_PASSWORD)@edutrace-db-rw:5432/avisos?sslmode=verify-full&sslrootcert=/etc/edutrace-db/ca.crt
+                # simulacro en una base desechable del core (Database edutrace-simulacro en postgres.yaml)
+                - name: BACKUP_DRILL_URL
+                  value: postgres://$(DB_USER):$(DB_PASSWORD)@edutrace-db-rw:5432/edutrace_simulacro?sslmode=verify-full&sslrootcert=/etc/edutrace-db/ca.crt
+                - name: BACKUP_KEEP
+                  value: "14"
+                - name: BACKUP_RECIPIENT # llave publica de age; sin ella los respaldos quedan sin cifrar
+                  valueFrom: { secretKeyRef: { name: edutrace-tokens, key: BACKUP_RECIPIENT, optional: true } }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: "1", memory: 512Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: respaldos, mountPath: /respaldos }
+                - { name: tmp, mountPath: /tmp }
+                - { name: db-ca, mountPath: /etc/edutrace-db, readOnly: true }
+          volumes:
+            - name: respaldos
+              persistentVolumeClaim: { claimName: respaldos }
+            - name: tmp
+              emptyDir: { sizeLimit: 2Gi } # pg_restore y el simulacro escriben aqui
+            - name: db-ca
+              secret:
+                secretName: edutrace-db-ca
+                items: [{ key: ca.crt, path: ca.crt }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vigilar
+spec:
+  schedule: "*/5 * * * *" # como edutrace-vigilar.timer
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels: { app: operacion }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10002
+            runAsGroup: 10002
+            fsGroup: 10002
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: vigilar
+              image: edutrace-operacion
+              command: ["/app/scripts/vigilar.sh"]
+              env:
+                - { name: VIGILAR_API, value: "http://server:8080" }
+                - { name: VIGILAR_WEB, value: "http://web:3000" }
+                - { name: VIGILAR_NOMBRE, value: kubernetes }
+                - { name: BACKUP_DIR, value: /respaldos }
+                - { name: STATE_DIRECTORY, value: /respaldos } # recuerda que ya aviso, para no repetir cada 5 minutos
+                - name: ALERTA_URL # vacia = solo deja el problema en el registro del job
+                  valueFrom: { secretKeyRef: { name: edutrace-tokens, key: ALERTA_URL, optional: true } }
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 200m, memory: 64Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: respaldos, mountPath: /respaldos }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: respaldos
+              persistentVolumeClaim: { claimName: respaldos }
+            - name: tmp
+              emptyDir: { sizeLimit: 16Mi }

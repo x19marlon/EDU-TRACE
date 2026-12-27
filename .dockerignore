@@ -1,0 +1,10 @@
+# lista de permitidos: solo entra lo que necesita el Dockerfile de la raiz
+# asi nunca se cuelan .env, CREDENCIALES.txt, data/ ni respaldos/ en una imagen
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!syllabus/
+!scripts/respaldar.sh
+!scripts/vigilar.sh
