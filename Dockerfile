@@ -26,7 +26,7 @@ COPY --from=go /out/server /app/server
 # escucha en todas las interfaces del contenedor, la red la limita compose o Kubernetes
 # DATA_DIR en /tmp: solo sirve para importar adjuntos viejos y medir el disco, los datos viven en PostgreSQL
 ENV HOST=0.0.0.0 PORT=8080 DATA_DIR=/tmp/datos
-USER nonroot
+USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/app/server"]
 
@@ -36,7 +36,7 @@ WORKDIR /app
 COPY --from=go /out/ai_service /app/ia
 COPY syllabus /app/syllabus
 ENV IA_HOST=0.0.0.0 IA_PORT=8091
-USER nonroot
+USER 65532:65532
 EXPOSE 8091
 ENTRYPOINT ["/app/ia"]
 
@@ -45,7 +45,7 @@ FROM gcr.io/distroless/static-debian13:nonroot AS avisos
 WORKDIR /app
 COPY --from=go /out/advices /app/avisos
 ENV AVISOS_HOST=0.0.0.0 AVISOS_PORT=8092
-USER nonroot
+USER 65532:65532
 EXPOSE 8092
 ENTRYPOINT ["/app/avisos"]
 

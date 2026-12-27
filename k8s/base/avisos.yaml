@@ -17,6 +17,7 @@ spec:
       labels: { app: avisos }
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false # sin variables *_PORT de Kubernetes, chocan con AVISOS_PORT e IA_PORT
       terminationGracePeriodSeconds: 30 # 5 s de pausa + 10 s para terminar
       securityContext:
         runAsNonRoot: true

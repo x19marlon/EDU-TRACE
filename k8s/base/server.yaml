@@ -18,6 +18,7 @@ spec:
       labels: { app: server }
     spec:
       automountServiceAccountToken: false # no habla con la API de Kubernetes
+      enableServiceLinks: false # sin variables *_PORT de Kubernetes, chocan con AVISOS_PORT e IA_PORT
       terminationGracePeriodSeconds: 45 # 5 s de pausa + 25 s para terminar peticiones + la cola
       securityContext:
         runAsNonRoot: true

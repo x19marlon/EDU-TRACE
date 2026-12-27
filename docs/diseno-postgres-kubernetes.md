@@ -319,19 +319,56 @@ Migración `00002_estado_compartido.sql` del core: tablas `rate_hits` e `infligh
 
 ### Fase 7 — Pruebas en minikube
 
-- Clúster de unos 8 GB y 4 CPU con Calico (para que se respeten las NetworkPolicy). En local,
-  Ollama queda fuera del clúster y usa la GPU.
-- Antes: CloudNativePG, el addon ingress, `k8s/secretos.sh`, y las imágenes `:dev` (más
-  `edutrace-web:local`, construida con `NEXT_PUBLIC_API_URL=http://edutrace.localhost`)
-  cargadas con `minikube image load`.
-- Pruebas que se deben pasar:
-  1. Matar un pod del backend no corta el servicio.
-  2. Una actualización con visitas continuas no produce ningún error.
-  3. El sandbox no llega a internet ni a la base.
-  4. Si PostgreSQL cae un momento, los pods quedan «no listos» pero no se reinician, y se
-     recuperan solos.
-  5. Respaldo y restauración completos.
-  6. 20 compilaciones simultáneas se reparten entre las réplicas.
+- **Clúster**: `k8s/local/arrancar.sh` lo levanta tal como se probó.
+  - Perfil `edutrace` de 5 GB y 4 CPU, Kubernetes 1.35, containerd 2.2 y Calico. Docker
+    como runtime no soporta namespaces de usuario.
+  - Ollama queda fuera, en el PC.
+  - El clúster completo usa **2,3 GB** sin Ollama, contando el control plane, Calico, el
+    ingress, el operador, PostgreSQL y los 9 pods de EduTrace.
+- **Resultados** (2026-12-26):
+
+  | # | Prueba | Resultado |
+  |---|---|---|
+  | 1 | Matar un pod del core y uno de la web con visitas continuas | 16.312 peticiones, 0 errores |
+  | 2 | `rollout restart` de core y web con visitas continuas | 38.890 peticiones, 0 errores |
+  | 3 | Red del sandbox | Desde el pod: sin base, core, internet, API ni DNS. Un pod de control con permiso sí llega. Desde código de estudiante: sin internet, sin tokens, 6 procesos como máximo |
+  | 4 | Borrar el pod de PostgreSQL | Core y avisos pasan a «no listo» sin reiniciarse (0 reinicios) y vuelven solos en ~20 s |
+  | 5 | Respaldo, simulacro y restauración | CronJob y simulacro bien; `k8s/restaurar.sh` volvió de 2 usuarios a 1 y de vuelta a 2 |
+  | 6 | 20 compilaciones a la vez (20 usuarios) | Las 20 bien en 8,9 s; las tres primeras tandas de a 4 (2 pods × 2), o sea repartidas |
+
+- **Arreglos que salieron de las pruebas**:
+  - Las imágenes distroless usan `USER 65532:65532`: con el nombre `nonroot`, Kubernetes no
+    puede comprobar `runAsNonRoot` y no arranca el pod.
+  - `enableServiceLinks: false` en todos los pods. Kubernetes inyecta `AVISOS_PORT` e
+    `IA_PORT` con forma `tcp://…` por los Service del mismo nombre, y rompían la dirección
+    de escucha.
+  - El overlay local permite a PostgreSQL el puerto 8443 de la API: Calico revisa el puerto
+    ya traducido del Service, y en minikube la API escucha ahí (en k3s es 6443).
+  - Nuevo `k8s/restaurar.sh`, el equivalente de `scripts/restaurar.sh` para el clúster:
+    1. verifica el respaldo;
+    2. saca un respaldo de seguridad;
+    3. apaga server y avisos;
+    4. restaura con un Job que usa la plantilla del CronJob `respaldo`;
+    5. levanta todo y espera a que el ingress tenga los pods.
+
+    Si la app no arranca, vuelve al respaldo de seguridad. La clave age de un respaldo
+    cifrado se monta en un Secret que se borra al terminar.
+- **Particularidades de minikube** (no aplican a k3s en una VM):
+  - minikube monta `product_name` y `product_uuid` encima de `/sys` del nodo, y con eso el
+    kernel no deja montar sysfs en el namespace de usuario del sandbox. `arrancar.sh` los
+    desmonta.
+  - El perfil seccomp del sandbox se copia al nodo en
+    `/var/lib/kubelet/seccomp/edutrace/sandbox.json`. En producción es un paso de la
+    fase 8.
+- **Pendientes que no bloquean**:
+  - El core reutiliza conexiones al sandbox y Kubernetes reparte por conexión. Con mucha
+    carga, una réplica termina con más trabajo (las últimas tandas salieron de a 1–3).
+  - En los primeros segundos de una caída de PostgreSQL, antes de que la sonda marque «no
+    listo», las peticiones esperan al timeout en vez de fallar rápido.
+  - La vuelta atrás de `k8s/restaurar.sh` cuando la app no arranca no se probó: no hubo
+    forma de provocarla sin romper también el estado anterior.
+  - La IA no se probó dentro del clúster, porque el Ollama del PC solo escucha en
+    `127.0.0.1`.
 
 ### Fase 8 — Producción en Oracle con k3s
 

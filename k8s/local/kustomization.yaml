@@ -36,6 +36,10 @@ patches:
   - target: { kind: CronJob }
     patch: |
       - { op: add, path: /spec/jobTemplate/spec/template/spec/containers/0/imagePullPolicy, value: IfNotPresent }
+  # la API de Kubernetes de minikube escucha en 8443; Calico revisa el puerto ya traducido del Service
+  - target: { kind: NetworkPolicy, name: postgres }
+    patch: |
+      - { op: add, path: /spec/egress/1/ports/-, value: { port: 8443 } }
   # Ollama queda fuera del cluster, en el PC con la GPU (host.minikube.internal)
   - target: { kind: Deployment, name: ollama }
     patch: |
