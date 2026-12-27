@@ -74,7 +74,7 @@ jobs:
 
       - name: Etiquetas
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGEN }}
           tags: |
