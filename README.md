@@ -1,8 +1,9 @@
 # EduTrace
 
-Edutrace es plataforma de retroalimentación formativa para **Introducción a la Programación (C++)**. El estudiante escribe y compila su código en el navegador. Cada entrega se ejecuta con los casos de prueba del profesor, y una IA local (Ollama) prepara una propuesta de retroalimentación que el profesor revisa, edita, aprueba o descarta antes de que llegue al estudiante.
 
-> EduTrace no califica sola. La IA propone; la decisión final siempre es del profesor.
+Edutrace es plataforma de retroalimentación formativa para **Introducción a la Programación (C++) en la PUJ con un una IA preparada para escalamiento hacia alguna otra materia y/o universidad**. El estudiante escribe y compila su código en el navegador. Cada entrega se ejecuta con los casos de prueba del profesor, y una IA local de 3B de parametros (Llama) la cual prepara una propuesta de retroalimentación que el profesor revisa, edita, aprueba o descarta antes de que llegue al estudiante.
+
+> Inteligencia que propone. Experiencia que califica.
 
 ## Contenido
 
@@ -24,33 +25,33 @@ Edutrace es plataforma de retroalimentación formativa para **Introducción a la
   - [Scripts y comandos](#scripts-y-comandos)
   - [Estado](#estado)
 
-## Qué hace
+## Qué hace cada actor
 
 **Estudiante**
-- Editor C++ con compilación y ejecución aisladas (`g++ -std=c++17` dentro de `bubblewrap`), con entrada estándar. Cuando un programa lee con `cin` después de mostrar un mensaje, la salida salta de línea sola, como en una terminal.
-- Talleres con enunciado, archivos, fecha límite y casos de prueba: al compilar ve qué casos pasa; de los ocultos, solo si pasan.
+- Editor C++ con compilación y ejecución aisladas (`g++ -std=c++17` dentro de `bubblewrap`), con entrada estándar. Cuando un programa lee con `cin` después de mostrar un mensaje.
+- Poder desarrollar talleres con enunciado, archivos, fecha límite y casos de prueba, al compilar ve qué casos pasa; de los ocultos, solo si pasan.
 - Si no compila o falla al ejecutar, ve en español qué significa cada error y en qué línea, sin usar la IA.
-- Agrega sus propios casos de prueba, que corren con los del profesor y se guardan en su navegador.
-- Practica con un banco de 43 ejercicios que se corrigen solos, desde entrada y salida hasta archivos de texto, y ve su progreso: notas, niveles por RAE y ejercicios resueltos.
+- Agrega sus propios casos de prueba, que corren con los estandares y se guardan en su navegador.
+- Practica con un banco de 43 ejercicios que se corrigen solos, desde entrada y salida hasta archivos de texto, y ve tu progreso, notas, niveles por RAE y ejercicios resueltos.
 - Entregas oficiales y su historial, con la revisión del profesor, el nivel por RAE y quién la aprobó.
 - Puede preguntar sobre cada retroalimentación y responder si la entendió.
-- Si la clase está en modo inmediato, también puede pedir retroalimentación formal o informal, pistas graduadas (de la más general a la más concreta, sin la solución) y chatear con un tutor de IA (hasta `AI_REQUESTS_PER_HOUR` pedidos por hora).
-- Recibe avisos en la campana, y por correo si lo permite, cuando le devuelven o actualizan una revisión, le responden una pregunta o un monitor comenta su código.
+- Si la clase está en modo inmediato, también puede pedir retroalimentación formal o informal, pistas graduadas (de la más general a la más concreta, sin la solución) y chatear con un tutor de IA (hasta 1000 pedidos por hora).
+- Recibe avisos en la app, y por correo, cuando le devuelven o actualizan una revisión, le responden una pregunta o un monitor comenta su código.
 
 **Para todos**
 - Página de inicio pública en `/inicio`, con qué es EduTrace, cómo funciona y cómo se cuidan los datos. Quien entra a `/` sin sesión llega allí.
-- Barra de búsqueda en la parte superior (`Ctrl+K`). Sin importar tildes ni mayúsculas, encuentra lo que cada rol puede ver: estudiantes, clases, talleres, materias, ejercicios y secciones.
+- Barra de búsqueda en la parte superior (`Ctrl+K`) Encuentra lo que cada rol puede ver, estudiantes, clases, talleres, materias, ejercicios y secciones.
 
 **Profesor**
-- Materias, clases con código de ingreso, talleres, casos de prueba y los 4 RAE oficiales del curso 33698.
+- Materias, clases con código de ingreso, talleres, casos de prueba y los 4 RAE oficiales del curso 33698(Intro a la programación).
 - Cola automática: cada entrega oficial recibe una propuesta de la IA, con nota tentativa, niveles por RAE y una estimación de minutos de revisión.
-- Panel de revisión para editar, aprobar o descartar la propuesta, con su historial en la bitácora. Con rúbrica de puntajes, la nota se calcula sola. Atajos: `Ctrl+S` guarda, `Ctrl+Enter` aprueba y devuelve, `Alt+↓` va a la siguiente entrega por revisar.
-- En la clase:
+- Panel de revisión para editar, aprobar o descartar la propuesta, con su historial en la bitácora. Con rúbrica de puntajes, la nota se calcula sola. Atajos de teclado: `Ctrl+S` guarda, `Ctrl+Enter` aprueba y devuelve, `Alt+↓` va a la siguiente entrega por revisar.
+- En la clase se tienen estos ajustes:
   - modo de IA (supervisado o inmediato);
   - indicadores de tiempos, cola y comprensión con sus metas;
   - tiempo estimado de revisión por taller;
   - errores frecuentes;
-  - rendimiento por RAE: el nivel lo marca el profesor y la nota también pesa. Si se aleja un poco del rango habitual del nivel, se señala con una flecha; si se aleja medio punto o más, queda en «Para revisar»;
+  - rendimiento por RAE, el nivel lo marca el profesor y la nota también pesa.
   - exportación de notas y revisiones en CSV.
 - **Historial de cursos** con las materias en curso y las de periodos anteriores, y **Cómo va el curso** con la participación, las revisiones pendientes, las notas y los RAE de todas las clases de una materia.
 - Responde las preguntas de los estudiantes, y recibe un aviso si la IA falla.
@@ -94,17 +95,17 @@ flowchart LR
 | **core** | `cmd/server` | API, sesiones, permisos, talleres, entregas, cola de propuestas y tareas periódicas | 2 |
 | **web** | `web/` | Interfaz en Next.js 15 (React 19) | 2 |
 | **sandbox** | `cmd/sandbox` | Compila y corre el código de los estudiantes con `bubblewrap`, sin red | 2 |
-| **ia** | `cmd/ai_service` | Prompts, filtro anti-solución y llamadas a Ollama | 1 (Ollama es el cuello de botella) |
+| **ia** | `cmd/ai_service` | Prompts, filtro anti-solución y llamadas a Ollama | 1  |
 | **avisos** | `cmd/advices` | Avisos en la plataforma y por correo, con su propia base | 2 |
 
 - Los servicios se hablan por HTTP con una clave compartida por servicio (`SANDBOX_TOKEN`, `IA_TOKEN`, `AVISOS_TOKEN`).
-- El core y los avisos tienen **cada uno su base y su usuario**; ninguno puede leer la base del otro.
+- El core y los avisos tienen **cada uno su base y su usuario**, ninguno puede leer la base del otro.
 - Todo el estado está en PostgreSQL, así que cualquier réplica atiende cualquier petición:
-  - sesiones, adjuntos y límites de uso viven en la base;
-  - las tareas periódicas usan un candado de PostgreSQL (`pg_try_advisory_lock`), y solo una réplica las corre;
-  - los avisos salen por una bandeja de salida (*outbox*): se entregan en orden, una sola vez.
+  - sesiones, adjuntos y límites de uso viven en la base,
+  - las tareas periódicas usan un candado de PostgreSQL, y solo una réplica las corre,
+  - los avisos salen por una bandeja de salida,se entregan en orden, una sola vez.
 - El esquema se versiona con migraciones `goose` (`internal/*/migrations`), que cada servicio aplica al arrancar bajo un candado. No hace falta un paso aparte.
-- Cada servicio responde `/livez` (el proceso vive) y `/readyz` (está listo para recibir tráfico). El core además expone `/api/health` para el monitoreo.
+- Cada servicio responde `/livez` el proceso vive y `/readyz` la cual está listo para recibir tráfico. El core además expone `/api/health` para el monitoreo.
 
 **Paquetes de Go**
 
@@ -127,22 +128,6 @@ flowchart LR
 | `internal/config`, `internal/model` | Variables de entorno y tipos compartidos |
 | `syllabus/` | Documentos del curso para la IA, una carpeta por materia ([cómo funciona](syllabus/README.md)) |
 
-## Cómo llegó a esta forma
-
-EduTrace empezó como un monolito en Go con SQLite. Después se separó en microservicios y luego pasó a PostgreSQL y Kubernetes en nueve fases: las siete primeras completan la plataforma y las dos últimas solo la publican. El plan completo, las decisiones y los resultados de cada fase están en [docs/diseno-postgres-kubernetes.md](docs/diseno-postgres-kubernetes.md).
-
-| Etapa | Qué cambió | Estado |
-|---|---|---|
-| Microservicios | El monolito se dividió en core, sandbox, ia, avisos y web | Hecho |
-| Fase 1. PostgreSQL | El core y los avisos pasan de SQLite a PostgreSQL 17 con pgx | Hecho |
-| Fase 2. Migraciones | Esquema versionado con `goose`, aplicado al arrancar | Hecho |
-| Fase 3. Estado compartido | Sesiones, adjuntos, límites y tareas periódicas en la base, para correr varias réplicas | Hecho |
-| Fase 4. Mudanza y respaldos | `cmd/mudanza` copia los datos de SQLite; respaldos con `pg_dump`, cifrado y simulacro | Hecho |
-| Fase 5. Contenedores | Imágenes para los seis componentes, `compose.yaml` completo y construcción en CI | Hecho |
-| Fase 6. Kubernetes | Manifiestos con CloudNativePG, políticas de red, sondas y respaldos programados | Hecho |
-| Fase 7. Pruebas en minikube | Seis pruebas de caídas, actualizaciones, red, base, respaldos y carga | Hecho |
-| Fase 8. Publicación | Montar el clúster ya probado en k3s en Oracle Cloud, bajo `edutrace.ivanlastra.dev` | Paso aparte, a la espera del servidor |
-| Fase 9. Despliegue automático | Que el CI actualice el clúster publicado | Opcional |
 
 ## Formas de correrlo
 
@@ -168,7 +153,7 @@ cp .env.example .env
 ./start.sh
 ```
 
-En `.env`, define `TEACHER_CODE`: es el código para crear cuentas de profesor.
+En `.env`, define `TEACHER_CODE` el es el código para crear cuentas de profesor.
 
 `start.sh`:
 - verifica las dependencias y descarga el modelo si falta;
@@ -191,7 +176,7 @@ AVISOS_TOKEN=    # openssl rand -hex 32
 
 **En Windows.** Solo para desarrollo. Abre **Git Bash** en la carpeta del proyecto y ejecuta `cp .env.example .env` y `./startW.sh`. Hace lo mismo que `start.sh`, y si falta Go, Node.js, `g++` u Ollama los instala con `winget`. En Windows no hay `bubblewrap`, así que el código de los estudiantes corre **sin aislamiento** (`SANDBOX=none`): no lo uses para recibir código de otras personas ni en producción.
 
-**Datos de prueba** (un profesor, 5 estudiantes, talleres y entregas):
+**Datos de prueba**:
 
 ```bash
 ./scripts/seed_test_data.sh
@@ -209,7 +194,6 @@ docker compose --profile completo up -d --build
 - Los servicios corren sin privilegios (`cap_drop: ALL`, `no-new-privileges`) y con la raíz de solo lectura.
 - El sandbox está en una red sin salida a internet.
 
-Las imágenes salen del `Dockerfile` de la raíz (targets `server`, `sandbox`, `ia`, `avisos` y `operacion`) y de `web/Dockerfile`. Son *distroless*, salvo la del sandbox (Debian con `g++` y `bubblewrap`) y la de operación (Alpine con el cliente de PostgreSQL 17 y `rclone`, para los respaldos y el monitoreo).
 
 ### 3. Kubernetes en el PC (minikube)
 
@@ -220,19 +204,18 @@ minikube -p edutrace tunnel        # en otra terminal, para entrar por http://ed
 ```
 
 `arrancar.sh`:
-1. crea el perfil `edutrace` de minikube si no existe: containerd, Calico, 5 GB, 4 CPU y user namespaces;
-2. instala CloudNativePG y el ingress de nginx;
-3. copia al nodo el perfil seccomp del sandbox;
-4. construye y carga las imágenes;
+1. crea el perfil `edutrace` de minikube si no existe, containerd, Calico, 5 GB, 4 CPU y user namespaces,
+2. instala CloudNativePG y el ingress de nginx,
+3. copia al nodo el perfil seccomp del sandbox,
+4. construye y carga las imágenes,
 5. crea los Secrets con `k8s/secretos.sh`, aplica `k8s/local` y espera a que todo esté listo.
 
-Es idempotente: se puede correr de nuevo sin romper nada. Las claves se generan la primera vez en `~/.config/edutrace/k8s-secretos.env` y nunca se imprimen. Ollama queda fuera del clúster, en el PC con la GPU.
 
 Para apagarlo: `minikube -p edutrace stop`. Para borrarlo: `minikube -p edutrace delete`.
 
 ## Configuración (`.env`)
 
-La lista completa está en [.env.example](.env.example). Para producción, en [deploy/produccion.env.example](deploy/produccion.env.example).
+La lista completa está en [.env.example](.env.example). 
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
@@ -284,18 +267,6 @@ Qué incluye:
 - **CronJobs de operación** con la imagen `edutrace-operacion`: `respaldo` cada día a las 02:30 (respaldo, verificación y simulacro) y `vigilar` cada 5 minutos (salud y alertas).
 - **Secrets** creados por `k8s/secretos.sh`, que genera las claves que falten y nunca las imprime.
 
-### Resultados de las pruebas en minikube (fase 7)
-
-| # | Prueba | Resultado |
-|---|---|---|
-| 1 | Matar un pod del core y uno de la web con tráfico continuo | 16.312 peticiones, 0 errores |
-| 2 | Actualizar core y web con tráfico continuo | 38.890 peticiones, 0 errores |
-| 3 | Red del sandbox | Sin acceso a la base, al core, a internet, a la API de Kubernetes ni al DNS. El código del estudiante no ve las claves, corre como usuario sin privilegios y tiene límite de procesos |
-| 4 | Borrar el pod de PostgreSQL | Los pods pasan a «no listo» sin reiniciarse y vuelven solos en unos 20 s |
-| 5 | Respaldo y restauración | Respaldo, simulacro y restauración con `k8s/restaurar.sh` funcionan dentro del clúster |
-| 6 | 20 estudiantes compilando a la vez | 200 compilaciones correctas en 8,9 s, repartidas entre las réplicas |
-
-Todo el clúster, sin Ollama, usa unos 2,3 GB de RAM. El detalle, los problemas que aparecieron y cómo se arreglaron están en el [documento de diseño](docs/diseno-postgres-kubernetes.md#fase-7--pruebas-en-minikube).
 
 ## Seguridad del sandbox
 
@@ -330,7 +301,7 @@ Para usar otro servidor de PostgreSQL en las pruebas, define `EDUTRACE_TEST_DATA
 GitHub Actions:
 - **`ci.yaml`** corre esas mismas pruebas en cada *push* y pull request contra un PostgreSQL 17 real. Además corre `govulncheck`, `npm audit` y una revisión de accesibilidad WCAG 2.1 AA con axe sobre la aplicación funcionando.
 - **`imagenes.yaml`** construye las imágenes. En un pull request solo comprueba que construyan. En `main`, si el CI pasó, las publica en `ghcr.io` para `amd64` y `arm64`.
-- **`cd.yaml`** despliega en un servidor sin Kubernetes con `scripts/desplegar.sh`, que vuelve a la versión anterior si algo falla. Queda como plan B para publicar sin Kubernetes.
+- **`cd.yaml`** despliega en un servidor sin Kubernetes con `scripts/desplegar.sh`, que vuelve a la versión anterior si algo falla. Queda como plan B mientras llega la fase 8.
 
 ## Scripts y comandos
 
@@ -356,12 +327,5 @@ GitHub Actions:
 
 En [deploy/](deploy/) están las unidades systemd, el Caddyfile y el perfil de AppArmor del servidor sin Kubernetes, y el perfil seccomp del sandbox.
 
-## Estado
 
-**La plataforma está terminada.** Todas sus funciones están hechas, corre con los servicios separados sobre PostgreSQL, en contenedores y en Kubernetes, y pasó las pruebas de la fase 7 en minikube.
 
-- **Publicación.** Ponerla en internet es un paso aparte, que no cambia el código: montar el mismo clúster con k3s en un servidor ARM de Oracle Cloud Always Free, en `https://edutrace.ivanlastra.dev`, con el overlay `k8s/produccion`. Por ahora la región no tiene capacidad, y un reintento automático sigue pidiendo la máquina.
-- **Mejoras posibles**, que no impiden usarla:
-  - con mucha carga, una réplica del sandbox recibe más trabajo que la otra;
-  - en los primeros segundos de una caída de la base, las peticiones esperan en vez de fallar rápido;
-  - falta probar la vuelta atrás de `k8s/restaurar.sh` y el servicio de IA dentro del clúster.
